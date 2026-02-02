@@ -43,6 +43,9 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     // Is SurfaceView ready for rendering
     public boolean mIsSurfaceReady;
 
+    // RAL: Virtual controls manager
+    private com.app.ralaunch.game.controls.GameVirtualControlsManager mVirtualControlsManager;
+
     // Startup
     public SDLSurface(Context context) {
         super(context);
@@ -140,7 +143,22 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
 
         Log.v("SDL", "Window size: " + width + "x" + height);
         Log.v("SDL", "Device size: " + nDeviceWidth + "x" + nDeviceHeight);
-        SDLActivity.nativeSetScreenResolution(width, height, nDeviceWidth, nDeviceHeight, density, mDisplay.getRefreshRate());
+        
+        // RAL: 完全跳过 getRefreshRate() 调用
+        // 在某些设备（如小米/红米）上，getRefreshRate() 会在 native 层触发
+        // 访问 vendor.display.enable_optimal_refresh_rate 属性，
+        // SELinux 拒绝访问会导致 native abort，Java try-catch 无法捕获
+        // 直接使用默认 60Hz，避免崩溃
+        float refreshRate = 60.0f;
+        // 注释掉以下代码，因为它会导致 native 崩溃
+        // try {
+        //     refreshRate = mDisplay.getRefreshRate();
+        // } catch (Throwable t) {
+        //     Log.w("SDL", "Failed to get refresh rate: " + t.getMessage());
+        // }
+        Log.v("SDL", "Using default refresh rate: " + refreshRate + "Hz");
+        
+        SDLActivity.nativeSetScreenResolution(width, height, nDeviceWidth, nDeviceHeight, density, refreshRate);
         SDLActivity.onNativeResize();
 
         // Prevent a screen distortion glitch,
@@ -415,5 +433,10 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         }      
 
         return false;
+    }
+
+    // RAL: Set virtual controls manager (for updating virtual mouse cursor)
+    public void setVirtualControlsManager(com.app.ralaunch.game.controls.GameVirtualControlsManager manager) {
+        mVirtualControlsManager = manager;
     }
 }

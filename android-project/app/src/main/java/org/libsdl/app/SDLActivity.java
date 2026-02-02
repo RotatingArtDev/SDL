@@ -61,7 +61,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     private static final String TAG = "SDL";
     private static final int SDL_MAJOR_VERSION = 3;
     private static final int SDL_MINOR_VERSION = 2;
-    private static final int SDL_MICRO_VERSION = 31;
+    private static final int SDL_MICRO_VERSION = 30;
 /*
     // Display InputType.SOURCE/CLASS of events and devices
     //
@@ -255,12 +255,21 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
      * It can be overridden by derived classes.
      */
     protected void main() {
+        String[] arguments = SDLActivity.mSingleton.getArguments();
+        // RAL: Call Main(args) method for backwards compatibility
+        Main(arguments);
+    }
+
+    /**
+     * RAL: The application entry point with arguments.
+     * Can be overridden by derived classes for custom launch logic.
+     */
+    protected void Main(String[] args) {
         String library = SDLActivity.mSingleton.getMainSharedObject();
         String function = SDLActivity.mSingleton.getMainFunction();
-        String[] arguments = SDLActivity.mSingleton.getArguments();
 
         Log.v("SDL", "Running main function " + function + " from library " + library);
-        SDLActivity.nativeRunMain(library, function, arguments);
+        SDLActivity.nativeRunMain(library, function, args);
         Log.v("SDL", "Finished main function");
     }
 
@@ -1069,6 +1078,17 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     public static native boolean onNativeSoftReturnKey();
     public static native void onNativeKeyboardFocusLost();
     public static native void onNativeMouse(int button, int action, float x, float y, boolean relative);
+    // RAL 自定义方法
+    public static native void onNativeMouseDirect(int button, int action, float x, float y, boolean relative);
+    public static native void onNativeMouseButton(int sdlButton, int pressed, float x, float y);
+    public static native void onNativeMouseButtonOnly(int sdlButton, int pressed);
+    public static native int nativeGetMouseStateX();
+    public static native int nativeGetMouseStateY();
+    // RAL 虚拟控件触摸点管理 - 被标记的触摸点不会转换为鼠标事件
+    public static native void nativeConsumeFingerTouch(int fingerId);
+    public static native void nativeReleaseFingerTouch(int fingerId);
+    public static native void nativeClearConsumedFingers();
+    // RAL 自定义方法结束
     public static native void onNativeTouch(int touchDevId, int pointerFingerId,
                                             int action, float x,
                                             float y, float p);
