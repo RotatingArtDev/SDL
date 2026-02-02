@@ -1,6 +1,6 @@
 /*
   Simple DirectMedia Layer
-  Copyright (C) 1997-2025 Sam Lantinga <slouken@libsdl.org>
+  Copyright (C) 1997-2024 Sam Lantinga <slouken@libsdl.org>
 
   This software is provided 'as-is', without any express or implied
   warranty.  In no event will the authors be held liable for any damages
@@ -78,7 +78,7 @@ static SDL_Cursor *Android_WrapCursor(int custom_cursor, int system_cursor)
     return cursor;
 }
 
-static SDL_Cursor *Android_CreateDefaultCursor(void)
+static SDL_Cursor *Android_CreateDefaultCursor()
 {
     return Android_WrapCursor(0, SDL_SYSTEM_CURSOR_ARROW);
 }
@@ -116,7 +116,7 @@ static void Android_FreeCursor(SDL_Cursor *cursor)
     SDL_free(cursor);
 }
 
-static SDL_Cursor *Android_CreateEmptyCursor(void)
+static SDL_Cursor *Android_CreateEmptyCursor()
 {
     if (!empty_cursor) {
         SDL_Surface *empty_surface = SDL_CreateRGBSurfaceWithFormat(0, 1, 1, 32, SDL_PIXELFORMAT_ARGB8888);
@@ -129,7 +129,7 @@ static SDL_Cursor *Android_CreateEmptyCursor(void)
     return empty_cursor;
 }
 
-static void Android_DestroyEmptyCursor(void)
+static void Android_DestroyEmptyCursor()
 {
     if (empty_cursor) {
         Android_FreeCursor(empty_cursor);
@@ -249,6 +249,67 @@ void Android_OnMouse(SDL_Window *window, int state, int action, float x, float y
     default:
         break;
     }
+}
+
+/* Mouse events without state tracking - for direct control */
+void Android_OnMouseDirect(SDL_Window *window, int state, int action, float x, float y, SDL_bool relative)
+{
+    Uint8 button;
+
+    if (!window) {
+        return;
+    }
+
+    switch (action) {
+    case ACTION_DOWN:
+        button = TranslateButton(state);
+        SDL_SendMouseMotion(window, 0, relative, (int)x, (int)y);
+        SDL_SendMouseButton(window, 0, SDL_PRESSED, button);
+        break;
+
+    case ACTION_UP:
+        button = TranslateButton(state);
+        SDL_SendMouseMotion(window, 0, relative, (int)x, (int)y);
+        SDL_SendMouseButton(window, 0, SDL_RELEASED, button);
+        break;
+
+    case ACTION_MOVE:
+    case ACTION_HOVER_MOVE:
+        SDL_SendMouseMotion(window, 0, relative, (int)x, (int)y);
+        break;
+
+    case ACTION_SCROLL:
+        SDL_SendMouseWheel(window, 0, x, y, SDL_MOUSEWHEEL_NORMAL);
+        break;
+
+    default:
+        break;
+    }
+}
+
+/* Direct mouse button send - bypasses last_state tracking for virtual controls */
+void Android_OnMouseButtonDirect(SDL_Window *window, int sdlButton, int pressed, float x, float y)
+{
+    if (!window) {
+        return;
+    }
+
+    /* First move to position */
+    SDL_SendMouseMotion(window, 0, SDL_FALSE, (int)x, (int)y);
+
+    /* Then send button event directly */
+    SDL_SendMouseButton(window, 0, pressed ? SDL_PRESSED : SDL_RELEASED, (Uint8)sdlButton);
+}
+
+/* Send mouse button without moving cursor - for virtual button controls */
+void Android_OnMouseButtonOnly(SDL_Window *window, int sdlButton, int pressed)
+{
+    if (!window) {
+        return;
+    }
+
+    /* Send button event only, don't move mouse cursor */
+    SDL_SendMouseButton(window, 0, pressed ? SDL_PRESSED : SDL_RELEASED, (Uint8)sdlButton);
 }
 
 #endif /* SDL_VIDEO_DRIVER_ANDROID */

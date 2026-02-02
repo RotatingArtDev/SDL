@@ -1,6 +1,6 @@
 /*
   Simple DirectMedia Layer
-  Copyright (C) 1997-2025 Sam Lantinga <slouken@libsdl.org>
+  Copyright (C) 1997-2024 Sam Lantinga <slouken@libsdl.org>
 
   This software is provided 'as-is', without any express or implied
   warranty.  In no event will the authors be held liable for any damages
@@ -23,10 +23,16 @@
 #ifndef SDL_androidgl_h_
 #define SDL_androidgl_h_
 
+int Android_GLES_LoadLibrary(_THIS, const char *path);
+void *Android_GLES_GetProcAddress(_THIS, const char *proc);
+void Android_GLES_UnloadLibrary(_THIS);
 SDL_GLContext Android_GLES_CreateContext(_THIS, SDL_Window *window);
 int Android_GLES_MakeCurrent(_THIS, SDL_Window *window, SDL_GLContext context);
+int Android_GLES_SetSwapInterval(_THIS, int interval);
+int Android_GLES_GetSwapInterval(_THIS);
 int Android_GLES_SwapWindow(_THIS, SDL_Window *window);
-int Android_GLES_LoadLibrary(_THIS, const char *path);
+void Android_GLES_DeleteContext(_THIS, SDL_GLContext context);
+void Android_GLES_GetDrawableSize(_THIS, SDL_Window *window, int *w, int *h);
 
 #endif /* SDL_androidgl_h_ */
 

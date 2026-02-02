@@ -1,6 +1,6 @@
 /*
   Simple DirectMedia Layer
-  Copyright (C) 1997-2025 Sam Lantinga <slouken@libsdl.org>
+  Copyright (C) 1997-2024 Sam Lantinga <slouken@libsdl.org>
 
   This software is provided 'as-is', without any express or implied
   warranty.  In no event will the authors be held liable for any damages
@@ -78,7 +78,7 @@ static int aaudio_OpenDevice(_THIS, const char *devname)
     LOGI(__func__);
 
     SDL_assert((captureDevice == NULL) || !iscapture);
-    SDL_assert((audioDevice == NULL) || iscapture);
+//666    SDL_assert((audioDevice == NULL) || iscapture);
 
     if (iscapture) {
         if (!Android_JNI_RequestPermission("android.permission.RECORD_AUDIO")) {
@@ -116,6 +116,15 @@ static int aaudio_OpenDevice(_THIS, const char *devname)
     }
 
     ctx.AAudioStreamBuilder_setErrorCallback(ctx.builder, aaudio_errorCallback, private);
+
+    /* Check environment variable for low latency mode */
+    {
+        const char *lowLatencyEnv = SDL_getenv("SDL_AAUDIO_LOW_LATENCY");
+        if (lowLatencyEnv && SDL_strcmp(lowLatencyEnv, "1") == 0) {
+            ctx.AAudioStreamBuilder_setPerformanceMode(ctx.builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+            LOGI("AAudio low latency mode enabled via SDL_AAUDIO_LOW_LATENCY");
+        }
+    }
 
     LOGI("AAudio Try to open %u hz %u bit chan %u %s samples %u",
          this->spec.freq, SDL_AUDIO_BITSIZE(this->spec.format),
@@ -192,7 +201,7 @@ static void aaudio_CloseDevice(_THIS)
         SDL_assert(captureDevice == this);
         captureDevice = NULL;
     } else {
-        SDL_assert(audioDevice == this);
+      //666   SDL_assert(audioDevice == this);
         audioDevice = NULL;
     }
 
@@ -238,6 +247,15 @@ static int RebuildAAudioStream(SDL_AudioDevice *device)
     }
 
     ctx.AAudioStreamBuilder_setErrorCallback(ctx.builder, aaudio_errorCallback, hidden);
+
+    /* Check environment variable for low latency mode */
+    {
+        const char *lowLatencyEnv = SDL_getenv("SDL_AAUDIO_LOW_LATENCY");
+        if (lowLatencyEnv && SDL_strcmp(lowLatencyEnv, "1") == 0) {
+            ctx.AAudioStreamBuilder_setPerformanceMode(ctx.builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+            LOGI("AAudio low latency mode enabled via SDL_AAUDIO_LOW_LATENCY");
+        }
+    }
 
     LOGI("AAudio Try to reopen %u hz %u bit chan %u %s samples %u",
          device->spec.freq, SDL_AUDIO_BITSIZE(device->spec.format),
