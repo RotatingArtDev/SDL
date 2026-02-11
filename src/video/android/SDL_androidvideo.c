@@ -34,6 +34,7 @@
 
 #include "SDL_androidvideo.h"
 #include "SDL_androidgl.h"
+
 #include "SDL_androidclipboard.h"
 #include "SDL_androidevents.h"
 #include "SDL_androidkeyboard.h"
@@ -42,6 +43,8 @@
 #include "SDL_androidwindow.h"
 #include "SDL_androidvulkan.h"
 #include "SDL_androidmessagebox.h"
+#include "SDL_androidrenderer.h"  /* Dynamic renderer loading */
+
 
 #define ANDROID_VID_DRIVER_NAME "Android"
 
@@ -120,23 +123,64 @@ static SDL_VideoDevice *Android_CreateDevice(void)
     device->SetWindowFullscreen = Android_SetWindowFullscreen;
     device->MinimizeWindow = Android_MinimizeWindow;
     device->SetWindowResizable = Android_SetWindowResizable;
+    device->SetWindowSize = Android_SetWindowSize;
+    device->SetWindowPosition = Android_SetWindowPosition;
     device->DestroyWindow = Android_DestroyWindow;
     device->GetWindowWMInfo = Android_GetWindowWMInfo;
 
     device->free = Android_DeleteDevice;
 
-    /* GL pointers */
-#ifdef SDL_VIDEO_OPENGL_EGL
-    device->GL_LoadLibrary = Android_GLES_LoadLibrary;
-    device->GL_GetProcAddress = Android_GLES_GetProcAddress;
-    device->GL_UnloadLibrary = Android_GLES_UnloadLibrary;
-    device->GL_CreateContext = Android_GLES_CreateContext;
-    device->GL_MakeCurrent = Android_GLES_MakeCurrent;
-    device->GL_SetSwapInterval = Android_GLES_SetSwapInterval;
-    device->GL_GetSwapInterval = Android_GLES_GetSwapInterval;
-    device->GL_SwapWindow = Android_GLES_SwapWindow;
-    device->GL_DeleteContext = Android_GLES_DeleteContext;
-#endif
+    /* ================================================================
+     * 🔥 Dynamic Renderer Loading
+     * ================================================================
+     *
+     * 支持运行时动态切换渲染器，无需重新编译
+     *
+     * 环境变量：
+     *   SDL_RENDERER 或 FNA3D_OPENGL_DRIVER
+     *     - native: 系统默认 (libEGL.so + libGLESv2.so)
+     *     - gl4es: OpenGL 2.1 翻译层
+     *     - angle: OpenGL ES over Vulkan
+     *     - zink: OpenGL over Vulkan
+     *
+     * 实现原理：
+     *   1. 通过 dlopen(RTLD_GLOBAL) 预加载渲染器库
+     *   2. 通过 LD_PRELOAD 劫持 SDL 的 dlopen("libEGL.so")
+     *   3. 所有渲染器都提供标准 EGL 接口
+     *   4. SDL 无感知，直接使用 Android_GLES_* 函数
+     */
+
+    /* 从环境变量读取渲染器配置 */
+    {
+        const char* renderer_name = SDL_getenv("SDL_RENDERER");
+    if (!renderer_name || renderer_name[0] == '\0') {
+        renderer_name = SDL_getenv("FNA3D_OPENGL_DRIVER");
+    }
+    if (!renderer_name || renderer_name[0] == '\0') {
+        renderer_name = "native";  /* 默认使用系统渲染器 */
+    }
+
+    /* 动态加载渲染器 */
+    if (!Android_LoadRenderer(renderer_name)) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO,
+                    "Failed to load renderer '%s', falling back to native",
+                    renderer_name);
+        Android_LoadRenderer("native");
+    }
+
+    /* 设置 GL 函数指针 */
+    /* 由于使用 LD_PRELOAD，所有渲染器都提供标准 EGL 接口 */
+    if (!Android_SetupGLFunctions(device)) {
+        SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Failed to setup GL functions");
+        SDL_free(data);
+        SDL_free(device);
+        return NULL;
+    }
+
+    SDL_LogInfo(SDL_LOG_CATEGORY_VIDEO,
+                "✅ Renderer initialized: %s",
+                Android_GetCurrentRenderer());
+    }
 
 #ifdef SDL_VIDEO_VULKAN
     device->Vulkan_LoadLibrary = Android_Vulkan_LoadLibrary;
@@ -196,6 +240,54 @@ int Android_VideoInit(_THIS)
     display->orientation = Android_JNI_GetDisplayOrientation();
 
     SDL_AddDisplayMode(&_this->displays[0], &mode);
+
+    // Lets add more display modes!
+    int alt_heights[] = {480, 600, 720, 768, 800, 960, 1024, 1080, 1152, 1280, 1440, 1536, 1600,
+                         1792, 1920};
+    int num_of_alts = sizeof(alt_heights) / sizeof(alt_heights[0]);
+    // Well we don't care about the order as SDL automatically sort them
+    for (int i = 0; i < num_of_alts; i++) {
+        if (alt_heights[i] < Android_DeviceHeight) {
+            int alt_width = (alt_heights[i] * Android_DeviceWidth) / Android_DeviceHeight;
+
+            SDL_DisplayMode alt_mode;
+            alt_mode.format = Android_ScreenFormat;
+            alt_mode.w = alt_width;
+            alt_mode.h = alt_heights[i];
+            alt_mode.refresh_rate = Android_ScreenRate;
+            alt_mode.driverdata = NULL;
+            SDL_AddDisplayMode(&_this->displays[0], &alt_mode);
+        }
+    }
+    // not yet implemented, because need to implement black borders on two sides, and fix touching
+//    // 4:3 aspect ratios
+//    for (int i = 0; i < num_of_alts; i++) {
+//        if (alt_heights[i] <= Android_DeviceHeight) {
+//            int alt_width = (alt_heights[i] * 4) / 3;
+//
+//            SDL_DisplayMode alt_mode;
+//            alt_mode.format = Android_ScreenFormat;
+//            alt_mode.w = alt_width;
+//            alt_mode.h = alt_heights[i];
+//            alt_mode.refresh_rate = Android_ScreenRate;
+//            alt_mode.driverdata = NULL;
+//            SDL_AddDisplayMode(&_this->displays[0], &alt_mode);
+//        }
+//    }
+//    // 16:9 aspect ratios
+//    for (int i = 0; i < num_of_alts; i++) {
+//        if (alt_heights[i] <= Android_DeviceHeight) {
+//            int alt_width = (alt_heights[i] * 16) / 9;
+//
+//            SDL_DisplayMode alt_mode;
+//            alt_mode.format = Android_ScreenFormat;
+//            alt_mode.w = alt_width;
+//            alt_mode.h = alt_heights[i];
+//            alt_mode.refresh_rate = Android_ScreenRate;
+//            alt_mode.driverdata = NULL;
+//            SDL_AddDisplayMode(&_this->displays[0], &alt_mode);
+//        }
+//    }
 
     Android_InitTouch();
 
