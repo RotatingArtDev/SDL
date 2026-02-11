@@ -1,6 +1,6 @@
 /*
   Simple DirectMedia Layer
-  Copyright (C) 1997-2024 Sam Lantinga <slouken@libsdl.org>
+  Copyright (C) 1997-2025 Sam Lantinga <slouken@libsdl.org>
 
   This software is provided 'as-is', without any express or implied
   warranty.  In no event will the authors be held liable for any damages
@@ -58,6 +58,38 @@ static float g_fps_smoothed = 0.0f;                    /* 平滑后的 FPS */
 static float g_frame_time_ms = 0.0f;                   /* 平均帧时间 */
 static char g_fps_env_buffer[64] = {0};
 static SDL_bool g_fps_initialized = SDL_FALSE;
+
+static SDL_bool Android_IsOSMesaRequested(void)
+{
+    const char *fna3d_gl_lib = SDL_getenv("FNA3D_OPENGL_LIBRARY");
+    return (fna3d_gl_lib && SDL_strcasestr(fna3d_gl_lib, "osmesa")) ? SDL_TRUE : SDL_FALSE;
+}
+
+static SDL_bool Android_IsOSMesaInitialized(void)
+{
+    static SDL_bool lookup_attempted = SDL_FALSE;
+    static bool (*osm_is_initialized_fn)(void) = NULL;
+
+    if (!Android_IsOSMesaRequested()) {
+        return SDL_FALSE;
+    }
+
+    if (!lookup_attempted) {
+        void *main_lib;
+        lookup_attempted = SDL_TRUE;
+
+        main_lib = dlopen("libmain.so", RTLD_LAZY | RTLD_LOCAL);
+        if (main_lib) {
+            osm_is_initialized_fn = (bool (*)(void))dlsym(main_lib, "osm_renderer_is_initialized");
+        }
+    }
+
+    if (osm_is_initialized_fn) {
+        return osm_is_initialized_fn() ? SDL_TRUE : SDL_FALSE;
+    }
+
+    return SDL_FALSE;
+}
 
 /* 获取当前时间（纳秒级精度） */
 static Uint64 GetTimeNS(void)
@@ -145,103 +177,10 @@ static void UpdateFPS(void)
 int Android_GLES_MakeCurrent(_THIS, SDL_Window *window, SDL_GLContext context)
 {
     if (window && context) {
-        /* For OSMesa zink, create OSMesa context when SDL context is made current
-         * This ensures OSMesa context is ready before FNA3D calls glGetString()
-         */
 #ifdef __ANDROID__
-        const char *fna3d_gl_lib = SDL_getenv("FNA3D_OPENGL_LIBRARY");
-        SDL_bool is_osmesa = (fna3d_gl_lib && SDL_strcasestr(fna3d_gl_lib, "osmesa"));
-
-        __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
-            "MakeCurrent: FNA3D_OPENGL_LIBRARY=%s, is_osmesa=%d",
-            fna3d_gl_lib ? fna3d_gl_lib : "(null)", is_osmesa);
-
-        if (is_osmesa) {
-            /* Try to load osm_renderer_init from the main library using dlopen/dlsym
-             * Try multiple possible library names
-             */
-            static bool osm_initialized = false;
-            if (!osm_initialized) {
-                const char* lib_names[] = {"libralaunch.so", "libmain.so", NULL};
-                void *main_lib = NULL;
-                int i = 0;
-
-                while (lib_names[i] != NULL && main_lib == NULL) {
-                    main_lib = dlopen(lib_names[i], RTLD_LAZY | RTLD_LOCAL);
-                    if (main_lib) {
-                        __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
-                            "✓ Loaded library: %s", lib_names[i]);
-                    } else {
-                        __android_log_print(ANDROID_LOG_WARN, "Android_GLES",
-                            "⚠ Failed to load %s: %s", lib_names[i], dlerror());
-                    }
-                    i++;
-                }
-
-                if (main_lib) {
-                    typedef bool (*osm_renderer_init_func)(ANativeWindow*);
-                    typedef bool (*osm_renderer_is_available_func)(void);
-                    typedef bool (*osm_renderer_is_initialized_func)(void);
-
-                    osm_renderer_is_available_func osm_is_available = (osm_renderer_is_available_func)
-                        dlsym(main_lib, "osm_renderer_is_available");
-                    osm_renderer_is_initialized_func osm_is_initialized = (osm_renderer_is_initialized_func)
-                        dlsym(main_lib, "osm_renderer_is_initialized");
-                    osm_renderer_init_func osm_init = (osm_renderer_init_func)
-                        dlsym(main_lib, "osm_renderer_init");
-
-                    __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
-                        "OSMesa function pointers: is_available=%p, is_initialized=%p, init=%p",
-                        osm_is_available, osm_is_initialized, osm_init);
-
-                    if (osm_is_available && osm_is_initialized && osm_init) {
-                        __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
-                            "All OSMesa functions loaded successfully");
-
-                        if (osm_is_available() && !osm_is_initialized()) {
-                            SDL_WindowData *data = (SDL_WindowData *)window->driverdata;
-                            ANativeWindow *native_window = data->native_window;
-
-                            if (native_window != NULL) {
-                                __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
-                                    "Creating OSMesa context when SDL context is made current...");
-                                if (osm_init(native_window)) {
-                                    __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
-                                        "✓ OSMesa context created and made current");
-
-                                    // CRITICAL: Wait a bit for OSMesa context to be fully ready
-                                    // This ensures glGetString() will work when FNA3D initializes
-                                    // zink needs time to initialize the Vulkan device and OpenGL context
-                                    __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
-                                        "Waiting for OSMesa context to be fully ready...");
-                                    usleep(150000); // 150ms delay for zink initialization
-
-                                    osm_initialized = true;
-                                } else {
-                                    __android_log_print(ANDROID_LOG_WARN, "Android_GLES",
-                                        "⚠ Failed to create OSMesa context, will use EGL fallback");
-                                }
-                            } else {
-                                __android_log_print(ANDROID_LOG_WARN, "Android_GLES",
-                                    "⚠ Native window is NULL, cannot create OSMesa context");
-                            }
-                        } else if (osm_is_initialized()) {
-                            osm_initialized = true;
-                        }
-                    } else {
-                        __android_log_print(ANDROID_LOG_WARN, "Android_GLES",
-                            "⚠ Failed to load OSMesa functions from library");
-                    }
-                    // Don't close main_lib, we need the symbols to remain available
-                } else {
-                    __android_log_print(ANDROID_LOG_WARN, "Android_GLES",
-                        "⚠ Failed to load any OSMesa-compatible library");
-                }
-            }
-
-            /* For OSMesa, don't call SDL_EGL_MakeCurrent - OSMesa manages its own context */
-            __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
-                "OSMesa mode: returning success without EGL MakeCurrent");
+        /* For OSMesa, the context is already managed - just return success */
+        if (Android_IsOSMesaInitialized()) {
+            /* OSMesa context was created in CreateContext, no EGL calls needed */
             return 0;
         }
 #endif
@@ -258,17 +197,99 @@ SDL_GLContext Android_GLES_CreateContext(_THIS, SDL_Window *window)
     Android_ActivityMutex_Lock_Running();
 
 #ifdef __ANDROID__
-    /* For OSMesa, return a dummy context since OSMesa manages its own OpenGL context */
-    const char *fna3d_gl_lib = SDL_getenv("FNA3D_OPENGL_LIBRARY");
-    SDL_bool is_osmesa = (fna3d_gl_lib && SDL_strcasestr(fna3d_gl_lib, "osmesa"));
+    /* For OSMesa, create the actual OSMesa context here.
+     * SDL_GL_CreateContext() assumes the context is already current after this returns
+     * (it does NOT call MakeCurrent separately), so we must initialize OSMesa now.
+     */
+    SDL_bool is_osmesa = Android_IsOSMesaRequested();
 
     if (is_osmesa) {
         __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
-            "OSMesa detected, returning dummy GL context (OSMesa manages its own context)");
-        /* Return a non-NULL dummy pointer to indicate success
-         * OSMesa context is managed separately via osm_init_context()
-         * We use (void*)1 as a sentinel value to indicate "OSMesa mode"
-         */
+            "OSMesa detected, creating OSMesa context now (SDL assumes context is current after CreateContext)");
+
+        /* Load osm_renderer_init from the main native library */
+        const char* lib_names[] = {"libmain.so", NULL};
+        void *main_lib = NULL;
+        int i = 0;
+
+        while (lib_names[i] != NULL && main_lib == NULL) {
+            main_lib = dlopen(lib_names[i], RTLD_LAZY | RTLD_LOCAL);
+            if (main_lib) {
+                __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
+                    "✓ Loaded library: %s", lib_names[i]);
+            } else {
+                __android_log_print(ANDROID_LOG_WARN, "Android_GLES",
+                    "⚠ Failed to load %s: %s", lib_names[i], dlerror());
+            }
+            i++;
+        }
+
+        if (main_lib) {
+            typedef bool (*osm_renderer_init_func)(ANativeWindow*);
+            typedef bool (*osm_renderer_is_available_func)(void);
+            typedef bool (*osm_renderer_is_initialized_func)(void);
+
+            osm_renderer_is_available_func osm_is_available = (osm_renderer_is_available_func)
+                dlsym(main_lib, "osm_renderer_is_available");
+            osm_renderer_is_initialized_func osm_is_initialized = (osm_renderer_is_initialized_func)
+                dlsym(main_lib, "osm_renderer_is_initialized");
+            osm_renderer_init_func osm_init = (osm_renderer_init_func)
+                dlsym(main_lib, "osm_renderer_init");
+
+            __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
+                "OSMesa function pointers: is_available=%p, is_initialized=%p, init=%p",
+                osm_is_available, osm_is_initialized, osm_init);
+
+            if (osm_is_available && osm_is_initialized && osm_init) {
+                SDL_bool init_ok = SDL_FALSE;
+
+                if (!osm_is_initialized()) {
+                    SDL_WindowData *data = (SDL_WindowData *)window->driverdata;
+                    ANativeWindow *native_window = data ? data->native_window : NULL;
+
+                    if (native_window != NULL) {
+                        __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
+                            "Calling osm_renderer_init with native window %p...", native_window);
+                        if (osm_init(native_window)) {
+                            __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
+                                "✓ OSMesa context created and made current successfully");
+                            init_ok = SDL_TRUE;
+                        } else {
+                            __android_log_print(ANDROID_LOG_ERROR, "Android_GLES",
+                                "✗ osm_renderer_init FAILED");
+                        }
+                    } else {
+                        __android_log_print(ANDROID_LOG_ERROR, "Android_GLES",
+                            "✗ Native window is NULL, cannot create OSMesa context");
+                    }
+                } else {
+                    __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
+                        "OSMesa context already initialized");
+                    init_ok = SDL_TRUE;
+                }
+
+                if (!init_ok) {
+                    SDL_SetError("OSMesa context initialization failed");
+                    SDL_UnlockMutex(Android_ActivityMutex);
+                    return NULL;
+                }
+            } else {
+                __android_log_print(ANDROID_LOG_ERROR, "Android_GLES",
+                    "✗ Failed to load OSMesa bridge functions from library");
+                SDL_SetError("Failed to load OSMesa bridge functions");
+                SDL_UnlockMutex(Android_ActivityMutex);
+                return NULL;
+            }
+            /* Don't close main_lib - symbols must remain loaded */
+        } else {
+            __android_log_print(ANDROID_LOG_ERROR, "Android_GLES",
+                "✗ Failed to load any native library for OSMesa bridge");
+            SDL_SetError("Failed to load OSMesa bridge library");
+            SDL_UnlockMutex(Android_ActivityMutex);
+            return NULL;
+        }
+
+        /* Return a non-NULL sentinel to indicate OSMesa mode */
         SDL_UnlockMutex(Android_ActivityMutex);
         return (SDL_GLContext)(void*)1;
     }
@@ -295,8 +316,7 @@ int Android_GLES_SwapWindow(_THIS, SDL_Window *window)
     /* For OSMesa/zink rendering, use OSMesa swap buffers instead of EGL
      * OSMesa renders to a software buffer that needs to be copied to the native window
      */
-    const char *fna3d_gl_lib = SDL_getenv("FNA3D_OPENGL_LIBRARY");
-    SDL_bool is_osmesa = (fna3d_gl_lib && SDL_strcasestr(fna3d_gl_lib, "osmesa"));
+    SDL_bool is_osmesa = Android_IsOSMesaInitialized();
 
     if (is_osmesa) {
         /* Try to call osm_swap_buffers from the main library */
@@ -391,7 +411,10 @@ int Android_GLES_LoadLibrary(_THIS, const char *path)
                 /* 如果 Java 层没有加载，尝试在这里加载 */
                 __android_log_print(ANDROID_LOG_WARN, "Android_GLES",
                             "⚠ VULKAN_PTR not set, attempting to load Vulkan...");
-                void* vulkan_handle = dlopen("libvulkan.so", RTLD_LAZY | RTLD_LOCAL);
+                void* vulkan_handle = dlopen("libvulkan.so", RTLD_NOW | RTLD_NOLOAD | RTLD_GLOBAL);
+                if (vulkan_handle == NULL) {
+                    vulkan_handle = dlopen("libvulkan.so", RTLD_NOW | RTLD_GLOBAL);
+                }
                 if (vulkan_handle != NULL) {
                     char envval[64];
                     SDL_snprintf(envval, sizeof(envval), "%p", vulkan_handle);
@@ -444,10 +467,11 @@ void *Android_GLES_GetProcAddress(_THIS, const char *proc)
 {
 #ifdef __ANDROID__
     const char *fna3d_gl_lib = SDL_getenv("FNA3D_OPENGL_LIBRARY");
-    SDL_bool is_osmesa = (fna3d_gl_lib && SDL_strcasestr(fna3d_gl_lib, "osmesa"));
+    SDL_bool is_osmesa_requested = (fna3d_gl_lib && SDL_strcasestr(fna3d_gl_lib, "osmesa"));
+    SDL_bool is_osmesa_initialized = Android_IsOSMesaInitialized();
 
     /* For OSMesa, use OSMesaGetProcAddress */
-    if (is_osmesa) {
+    if (is_osmesa_requested && is_osmesa_initialized) {
         static void* (*OSMesaGetProcAddress_fn)(const char*) = NULL;
         static SDL_bool osmesa_proc_init_attempted = SDL_FALSE;
         static int log_count = 0;
@@ -483,12 +507,21 @@ void *Android_GLES_GetProcAddress(_THIS, const char *proc)
             __android_log_print(ANDROID_LOG_WARN, "Android_GLES",
                 "OSMesaGetProcAddress returned NULL for %s, falling back to EGL", proc);
         }
+    } else if (is_osmesa_requested && !is_osmesa_initialized) {
+        /* OSMesa init failed: do not resolve GL symbols from OSMesa/GLES fallback */
+        if (SDL_strcmp(proc, "glGetString") == 0 ||
+            SDL_strcmp(proc, "glGetIntegerv") == 0 ||
+            SDL_strcmp(proc, "glGetError") == 0) {
+            __android_log_print(ANDROID_LOG_ERROR, "Android_GLES",
+                "OSMesa not initialized, refusing GL symbol lookup for %s", proc);
+        }
+        return NULL;
     }
 
     /* For custom GL libraries (gl4es, etc.), try dlsym first
      * These libraries provide their own GL implementations
      */
-    if (fna3d_gl_lib && !is_osmesa) {
+    if (fna3d_gl_lib && !is_osmesa_requested) {
         static void* custom_gl_lib = NULL;
         static SDL_bool custom_gl_init_attempted = SDL_FALSE;
         static int custom_log_count = 0;
@@ -524,7 +557,53 @@ void *Android_GLES_GetProcAddress(_THIS, const char *proc)
         }
     }
 #endif
-    return SDL_EGL_GetProcAddress(_this, proc);
+
+    /* Try the standard EGL path first */
+    void *retval = SDL_EGL_GetProcAddress(_this, proc);
+
+#ifdef __ANDROID__
+    /* Fallback: if EGL GetProcAddress returned NULL, try loading directly from
+     * libGLESv2.so via dlsym. This is needed because:
+     * 1. eglGetProcAddress() may not return core GLES functions on some devices
+     * 2. SDL's opengl_dll_handle may not be libGLESv2.so if profile_mask wasn't
+     *    set to ES when the library was loaded (e.g. MonoGame Desktop sets GL 2.1)
+     * 3. On Android, core GLES functions live in libGLESv2.so and must be loaded
+     *    via dlsym, not eglGetProcAddress (per EGL spec, eglGetProcAddress is
+     *    only guaranteed for extension functions)
+     */
+    if (!retval) {
+        static void* gles2_lib = NULL;
+        static SDL_bool gles2_init_attempted = SDL_FALSE;
+        static int gles2_log_count = 0;
+
+        if (!gles2_init_attempted) {
+            gles2_init_attempted = SDL_TRUE;
+            /* Try RTLD_NOLOAD first (already loaded by system) */
+            gles2_lib = dlopen("libGLESv2.so", RTLD_LAZY | RTLD_NOLOAD);
+            if (!gles2_lib) {
+                gles2_lib = dlopen("libGLESv2.so", RTLD_LAZY | RTLD_LOCAL);
+            }
+            if (gles2_lib) {
+                __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
+                    "✓ libGLESv2.so loaded as fallback for GetProcAddress");
+            } else {
+                __android_log_print(ANDROID_LOG_WARN, "Android_GLES",
+                    "⚠ Failed to load libGLESv2.so fallback: %s", dlerror());
+            }
+        }
+
+        if (gles2_lib) {
+            retval = dlsym(gles2_lib, proc);
+            if (retval && gles2_log_count < 30) {
+                __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
+                    "GetProcAddress(%s) -> libGLESv2.so fallback: %p", proc, retval);
+                gles2_log_count++;
+            }
+        }
+    }
+#endif
+
+    return retval;
 }
 
 void Android_GLES_UnloadLibrary(_THIS)
@@ -546,8 +625,7 @@ void Android_GLES_DeleteContext(_THIS, SDL_GLContext context)
 {
 #ifdef __ANDROID__
     /* For OSMesa, the context is a dummy pointer - don't call EGL delete */
-    const char *fna3d_gl_lib = SDL_getenv("FNA3D_OPENGL_LIBRARY");
-    SDL_bool is_osmesa = (fna3d_gl_lib && SDL_strcasestr(fna3d_gl_lib, "osmesa"));
+    SDL_bool is_osmesa = Android_IsOSMesaInitialized();
 
     if (is_osmesa) {
         __android_log_print(ANDROID_LOG_INFO, "Android_GLES",
@@ -561,8 +639,7 @@ void Android_GLES_DeleteContext(_THIS, SDL_GLContext context)
 void Android_GLES_GetDrawableSize(_THIS, SDL_Window *window, int *w, int *h)
 {
 #ifdef __ANDROID__
-    const char *fna3d_gl_lib = SDL_getenv("FNA3D_OPENGL_LIBRARY");
-    SDL_bool is_osmesa = (fna3d_gl_lib && SDL_strcasestr(fna3d_gl_lib, "osmesa"));
+    SDL_bool is_osmesa = Android_IsOSMesaInitialized();
 
     if (is_osmesa) {
         /* For OSMesa, get the drawable size from the native window */

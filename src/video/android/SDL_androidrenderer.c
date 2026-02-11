@@ -146,6 +146,7 @@ SDL_bool Android_LoadRenderer(const char *renderer_name)
 {
     const SDL_RendererBackend *backend;
     const char *env_renderer;
+    const char *native_dir;
 
     LOGI("================================================================");
     LOGI("  SDL Dynamic Renderer Loading");
@@ -203,8 +204,7 @@ SDL_bool Android_LoadRenderer(const char *renderer_name)
     /* 使用 dlopen 加载渲染器库 (RTLD_GLOBAL 很关键!) */
     LOGI("  Loading with dlopen(RTLD_NOW | RTLD_GLOBAL)...");
 
-    const char *runtime_dir = getenv("RALCORE_RUNTIMEDIR");
-    const char *native_dir = getenv("RALCORE_NATIVEDIR");
+    native_dir = getenv("RALCORE_NATIVEDIR");
     
     /* 
      * 重要：先加载 GLES 库（如 libGL_gl4es.so），再加载 EGL 库
@@ -215,20 +215,6 @@ SDL_bool Android_LoadRenderer(const char *renderer_name)
         char gles_path[512];
         
         LOGI("  Loading GLES library first: %s", backend->gles_library);
-        
-        /* 尝试从 runtime_libs 目录加载 GLES 库 */
-        if (!gles_handle && runtime_dir) {
-            SDL_snprintf(gles_path, sizeof(gles_path), "%s/%s", runtime_dir, backend->gles_library);
-            if (access(gles_path, F_OK) == 0) {
-                LOGI("  Trying runtime_libs path: %s", gles_path);
-                gles_handle = dlopen(gles_path, RTLD_NOW | RTLD_GLOBAL);
-                if (!gles_handle) {
-                    LOGE("  ✗ GLES dlopen failed: %s", dlerror());
-                } else {
-                    LOGI("  ✓ GLES library loaded from runtime_libs");
-                }
-            }
-        }
         
         /* 尝试从 native lib 目录加载 GLES 库 */
         if (!gles_handle && native_dir) {
@@ -243,6 +229,16 @@ SDL_bool Android_LoadRenderer(const char *renderer_name)
                 }
             }
         }
+
+        if (!gles_handle) {
+            LOGI("  Trying linker path for GLES: %s", backend->gles_library);
+            gles_handle = dlopen(backend->gles_library, RTLD_NOW | RTLD_GLOBAL);
+            if (!gles_handle) {
+                LOGE("  ✗ GLES dlopen failed: %s", dlerror());
+            } else {
+                LOGI("  ✓ GLES library loaded from linker path");
+            }
+        }
         
         if (!gles_handle) {
             LOGE("  ✗ Failed to load GLES library: %s", backend->gles_library);
@@ -254,23 +250,6 @@ SDL_bool Android_LoadRenderer(const char *renderer_name)
 
     /* 现在加载 EGL 库 */
     LOGI("  Loading EGL library: %s", backend->egl_library);
-    
-    /* 尝试从 runtime_libs 目录加载 EGL 库 */
-    if (!renderer_handle && runtime_dir) {
-        char full_path[512];
-        SDL_snprintf(full_path, sizeof(full_path), "%s/%s", runtime_dir, backend->egl_library);
-        if (access(full_path, F_OK) == 0) {
-            LOGI("  Trying runtime_libs path: %s", full_path);
-            renderer_handle = dlopen(full_path, RTLD_NOW | RTLD_GLOBAL);
-            if (!renderer_handle) {
-                LOGE("  ✗ EGL dlopen failed: %s", dlerror());
-            } else {
-                LOGI("  ✓ EGL library loaded from runtime_libs");
-            }
-        } else {
-            LOGE("  ✗ File does not exist: %s", full_path);
-        }
-    }
     
     /* 尝试从 native lib 目录加载 EGL 库 */
     if (!renderer_handle && native_dir) {
@@ -284,6 +263,16 @@ SDL_bool Android_LoadRenderer(const char *renderer_name)
             } else {
                 LOGI("  ✓ EGL library loaded from native lib");
             }
+        }
+    }
+
+    if (!renderer_handle) {
+        LOGI("  Trying linker path for EGL: %s", backend->egl_library);
+        renderer_handle = dlopen(backend->egl_library, RTLD_NOW | RTLD_GLOBAL);
+        if (!renderer_handle) {
+            LOGE("  ✗ EGL dlopen failed: %s", dlerror());
+        } else {
+            LOGI("  ✓ EGL library loaded from linker path");
         }
     }
     
