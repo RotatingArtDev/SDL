@@ -81,13 +81,22 @@ bool Android_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
        incompatible with vkCreateAndroidSurfaceKHR */
 #ifdef SDL_VIDEO_OPENGL_EGL
     if (window->flags & SDL_WINDOW_OPENGL) {
-        data->egl_surface = SDL_EGL_CreateSurface(_this, window, (NativeWindowType)data->native_window);
+        const char *fna3d_gl_lib = SDL_getenv("FNA3D_OPENGL_LIBRARY");
+        const char *gl_driver = SDL_getenv("SDL_VIDEO_GL_DRIVER");
+        const bool is_osmesa = ((fna3d_gl_lib != NULL) && (SDL_strcasestr(fna3d_gl_lib, "osmesa") != NULL)) ||
+                               ((gl_driver != NULL) && (SDL_strcasestr(gl_driver, "osmesa") != NULL));
 
-        if (data->egl_surface == EGL_NO_SURFACE) {
-            ANativeWindow_release(data->native_window);
-            SDL_free(data);
-            result = false;
-            goto endfunction;
+        if (is_osmesa) {
+            data->egl_surface = EGL_NO_SURFACE;
+        } else {
+            data->egl_surface = SDL_EGL_CreateSurface(_this, window, (NativeWindowType)data->native_window);
+
+            if (data->egl_surface == EGL_NO_SURFACE) {
+                ANativeWindow_release(data->native_window);
+                SDL_free(data);
+                result = false;
+                goto endfunction;
+            }
         }
     }
     SDL_SetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_ANDROID_SURFACE_POINTER, data->egl_surface);
@@ -172,6 +181,65 @@ void Android_SetWindowResizable(SDL_VideoDevice *_this, SDL_Window *window, bool
 {
     // Set orientation
     Android_JNI_SetOrientation(window->w, window->h, window->flags & SDL_WINDOW_RESIZABLE, SDL_GetHint(SDL_HINT_ORIENTATIONS));
+}
+
+bool Android_SetWindowPosition(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    Android_LockActivityMutex();
+
+    if (window == Android_Window) {
+        window->x = 0;
+        window->y = 0;
+    }
+
+    Android_UnlockActivityMutex();
+
+    return true;
+}
+
+void Android_SetWindowSize(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    Android_LockActivityMutex();
+
+    if (window == Android_Window) {
+        window->x = 0;
+        window->y = 0;
+        window->w = Android_SurfaceWidth;
+        window->h = Android_SurfaceHeight;
+    }
+
+    Android_UnlockActivityMutex();
+}
+
+void Android_GetWindowSizeInPixels(SDL_VideoDevice *_this, SDL_Window *window, int *w, int *h)
+{
+    SDL_WindowData *data = window ? window->internal : NULL;
+    const char *fna3d_gl_lib = SDL_getenv("FNA3D_OPENGL_LIBRARY");
+    const char *gl_driver = SDL_getenv("SDL_VIDEO_GL_DRIVER");
+    const bool is_osmesa = ((fna3d_gl_lib != NULL) && (SDL_strcasestr(fna3d_gl_lib, "osmesa") != NULL)) ||
+                           ((gl_driver != NULL) && (SDL_strcasestr(gl_driver, "osmesa") != NULL));
+
+    if (is_osmesa && data && data->native_window) {
+        const int native_w = ANativeWindow_getWidth(data->native_window);
+        const int native_h = ANativeWindow_getHeight(data->native_window);
+
+        if (native_w > 0 && native_h > 0) {
+            if (w) {
+                *w = native_w;
+            }
+            if (h) {
+                *h = native_h;
+            }
+            return;
+        }
+    }
+
+    if (w) {
+        *w = window ? window->w : 0;
+    }
+    if (h) {
+        *h = window ? window->h : 0;
+    }
 }
 
 void Android_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)

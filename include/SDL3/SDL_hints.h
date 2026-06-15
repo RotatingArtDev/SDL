@@ -3210,6 +3210,24 @@ extern "C" {
 #define SDL_HINT_TOUCH_MOUSE_EVENTS "SDL_TOUCH_MOUSE_EVENTS"
 
 /**
+ * A variable controlling whether multi-touch gestures should generate mouse
+ * events for each finger.
+ *
+ * This is a RALCore extension for touch-to-mouse conversion with multi-finger
+ * support.
+ *
+ * The variable can be set to the following values:
+ *
+ * - "0": Only the first active finger controls synthetic mouse events.
+ *   (default)
+ * - "1": Each finger touch sends synthetic mouse button events, and the most
+ *   recently touched finger controls mouse cursor movement.
+ *
+ * This hint requires SDL_HINT_TOUCH_MOUSE_EVENTS to be enabled.
+ */
+#define SDL_HINT_TOUCH_MOUSE_MULTITOUCH "SDL_TOUCH_MOUSE_MULTITOUCH"
+
+/**
  * A variable controlling whether trackpads should be treated as touch
  * devices.
  *

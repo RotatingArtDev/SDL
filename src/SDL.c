@@ -707,7 +707,8 @@ const char *SDL_GetPlatform(void)
 #elif defined(SDL_PLATFORM_AIX)
     return "AIX";
 #elif defined(SDL_PLATFORM_ANDROID)
-    return "Android";
+    // RALCore spoofs Android as Linux so desktop-oriented games take their Linux paths.
+    return "Linux";
 #elif defined(SDL_PLATFORM_BSDI)
     return "BSDI";
 #elif defined(SDL_PLATFORM_EMSCRIPTEN)

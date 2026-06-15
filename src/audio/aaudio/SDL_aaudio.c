@@ -320,11 +320,20 @@ static bool BuildAAudioStream(SDL_AudioDevice *device)
     ctx.AAudioStreamBuilder_setErrorCallback(builder, AAUDIO_errorCallback, device);
     ctx.AAudioStreamBuilder_setDataCallback(builder, AAUDIO_dataCallback, device);
     // Some devices have flat sounding audio when low latency mode is enabled, but this is a better experience for most people
-    if (SDL_GetHintBoolean(SDL_HINT_ANDROID_LOW_LATENCY_AUDIO, true)) {
-        SDL_Log("Low latency audio enabled");
-        ctx.AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
-    } else {
-        SDL_Log("Low latency audio disabled");
+    {
+        const char *legacy_low_latency = SDL_getenv("SDL_AAUDIO_LOW_LATENCY");
+        bool low_latency = SDL_GetHintBoolean(SDL_HINT_ANDROID_LOW_LATENCY_AUDIO, true);
+
+        if (legacy_low_latency) {
+            low_latency = SDL_strcmp(legacy_low_latency, "1") == 0;
+        }
+
+        if (low_latency) {
+            SDL_Log("Low latency audio enabled");
+            ctx.AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+        } else {
+            SDL_Log("Low latency audio disabled");
+        }
     }
 
     LOGI("AAudio Try to open %u hz %s %u channels samples %u",

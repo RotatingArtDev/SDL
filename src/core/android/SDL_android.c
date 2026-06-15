@@ -25,6 +25,7 @@
 #include "SDL_android.h"
 
 #include "../../events/SDL_events_c.h"
+#include "../../events/SDL_touch_c.h"
 #include "../../video/android/SDL_androidkeyboard.h"
 #include "../../video/android/SDL_androidmouse.h"
 #include "../../video/android/SDL_androidtouch.h"
@@ -118,6 +119,33 @@ JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(onNativeTouch)(
 JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(onNativeMouse)(
     JNIEnv *env, jclass jcls,
     jint button, jint action, jfloat x, jfloat y, jboolean relative);
+
+JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(onNativeMouseDirect)(
+    JNIEnv *env, jclass jcls,
+    jint button, jint action, jfloat x, jfloat y, jboolean relative);
+
+JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(onNativeMouseButton)(
+    JNIEnv *env, jclass jcls,
+    jint sdlButton, jint pressed, jfloat x, jfloat y);
+
+JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(onNativeMouseButtonOnly)(
+    JNIEnv *env, jclass jcls,
+    jint sdlButton, jint pressed);
+
+JNIEXPORT jint JNICALL SDL_JAVA_INTERFACE(nativeGetMouseStateX)(
+    JNIEnv *env, jclass jcls);
+
+JNIEXPORT jint JNICALL SDL_JAVA_INTERFACE(nativeGetMouseStateY)(
+    JNIEnv *env, jclass jcls);
+
+JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(nativeConsumeFingerTouch)(
+    JNIEnv *env, jclass jcls, jint fingerId);
+
+JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(nativeReleaseFingerTouch)(
+    JNIEnv *env, jclass jcls, jint fingerId);
+
+JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(nativeClearConsumedFingers)(
+    JNIEnv *env, jclass jcls);
 
 JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(onNativePen)(
     JNIEnv *env, jclass jcls,
@@ -214,6 +242,14 @@ static JNINativeMethod SDLActivity_tab[] = {
     { "onNativeKeyboardFocusLost", "()V", SDL_JAVA_INTERFACE(onNativeKeyboardFocusLost) },
     { "onNativeTouch", "(IIIFFF)V", SDL_JAVA_INTERFACE(onNativeTouch) },
     { "onNativeMouse", "(IIFFZ)V", SDL_JAVA_INTERFACE(onNativeMouse) },
+    { "onNativeMouseDirect", "(IIFFZ)V", SDL_JAVA_INTERFACE(onNativeMouseDirect) },
+    { "onNativeMouseButton", "(IIFF)V", SDL_JAVA_INTERFACE(onNativeMouseButton) },
+    { "onNativeMouseButtonOnly", "(II)V", SDL_JAVA_INTERFACE(onNativeMouseButtonOnly) },
+    { "nativeGetMouseStateX", "()I", SDL_JAVA_INTERFACE(nativeGetMouseStateX) },
+    { "nativeGetMouseStateY", "()I", SDL_JAVA_INTERFACE(nativeGetMouseStateY) },
+    { "nativeConsumeFingerTouch", "(I)V", SDL_JAVA_INTERFACE(nativeConsumeFingerTouch) },
+    { "nativeReleaseFingerTouch", "(I)V", SDL_JAVA_INTERFACE(nativeReleaseFingerTouch) },
+    { "nativeClearConsumedFingers", "()V", SDL_JAVA_INTERFACE(nativeClearConsumedFingers) },
     { "onNativePen", "(IIIFFF)V", SDL_JAVA_INTERFACE(onNativePen) },
     { "onNativeAccel", "(FFF)V", SDL_JAVA_INTERFACE(onNativeAccel) },
     { "onNativeClipboardChanged", "()V", SDL_JAVA_INTERFACE(onNativeClipboardChanged) },
@@ -481,6 +517,7 @@ JNIEnv *Android_JNI_GetEnv(void)
 }
 
 // Set up an external thread for using JNI with Android_JNI_GetEnv()
+__attribute__((visibility("default")))
 bool Android_JNI_SetupThread(void)
 {
     JNIEnv *env;
@@ -1357,6 +1394,75 @@ JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(onNativeMouse)(
     Android_OnMouse(Android_Window, button, action, x, y, relative);
 
     SDL_UnlockMutex(Android_ActivityMutex);
+}
+
+JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(onNativeMouseDirect)(
+    JNIEnv *env, jclass jcls,
+    jint button, jint action, jfloat x, jfloat y, jboolean relative)
+{
+    SDL_LockMutex(Android_ActivityMutex);
+
+    Android_OnMouseDirect(Android_Window, button, action, x, y, relative ? true : false);
+
+    SDL_UnlockMutex(Android_ActivityMutex);
+}
+
+JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(onNativeMouseButton)(
+    JNIEnv *env, jclass jcls,
+    jint sdlButton, jint pressed, jfloat x, jfloat y)
+{
+    SDL_LockMutex(Android_ActivityMutex);
+
+    Android_OnMouseButtonDirect(Android_Window, sdlButton, pressed, x, y);
+
+    SDL_UnlockMutex(Android_ActivityMutex);
+}
+
+JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(onNativeMouseButtonOnly)(
+    JNIEnv *env, jclass jcls,
+    jint sdlButton, jint pressed)
+{
+    SDL_LockMutex(Android_ActivityMutex);
+
+    Android_OnMouseButtonOnly(Android_Window, sdlButton, pressed);
+
+    SDL_UnlockMutex(Android_ActivityMutex);
+}
+
+JNIEXPORT jint JNICALL SDL_JAVA_INTERFACE(nativeGetMouseStateX)(
+    JNIEnv *env, jclass jcls)
+{
+    float x = 0.0f;
+
+    SDL_GetMouseState(&x, NULL);
+    return (jint)x;
+}
+
+JNIEXPORT jint JNICALL SDL_JAVA_INTERFACE(nativeGetMouseStateY)(
+    JNIEnv *env, jclass jcls)
+{
+    float y = 0.0f;
+
+    SDL_GetMouseState(NULL, &y);
+    return (jint)y;
+}
+
+JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(nativeConsumeFingerTouch)(
+    JNIEnv *env, jclass jcls, jint fingerId)
+{
+    SDL_ConsumeFingerTouch((int)fingerId);
+}
+
+JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(nativeReleaseFingerTouch)(
+    JNIEnv *env, jclass jcls, jint fingerId)
+{
+    SDL_ReleaseFingerTouch((int)fingerId);
+}
+
+JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(nativeClearConsumedFingers)(
+    JNIEnv *env, jclass jcls)
+{
+    SDL_ClearConsumedFingers();
 }
 
 // Pen
@@ -2459,6 +2565,11 @@ void Android_JNI_GetManifestEnvironmentVariables(void)
 
     if (!bHasEnvironmentVariables) {
         JNIEnv *env = Android_JNI_GetEnv();
+        if (!env) {
+            __android_log_print(ANDROID_LOG_WARN, "SDL",
+                                "Android_JNI_GetManifestEnvironmentVariables: JNIEnv is NULL, skipping");
+            return;
+        }
         bool ret = (*env)->CallStaticBooleanMethod(env, mActivityClass, midGetManifestEnvironmentVariables);
         if (ret) {
             bHasEnvironmentVariables = true;

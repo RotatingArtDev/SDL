@@ -247,4 +247,58 @@ void Android_OnMouse(SDL_Window *window, int state, int action, float x, float y
     }
 }
 
+void Android_OnMouseDirect(SDL_Window *window, int state, int action, float x, float y, bool relative)
+{
+    Uint8 button;
+
+    if (!window) {
+        return;
+    }
+
+    switch (action) {
+    case ACTION_DOWN:
+        button = TranslateButton(state);
+        SDL_SendMouseMotion(0, window, SDL_DEFAULT_MOUSE_ID, relative, x, y);
+        SDL_SendMouseButton(0, window, SDL_DEFAULT_MOUSE_ID, button, true);
+        break;
+
+    case ACTION_UP:
+        button = TranslateButton(state);
+        SDL_SendMouseMotion(0, window, SDL_DEFAULT_MOUSE_ID, relative, x, y);
+        SDL_SendMouseButton(0, window, SDL_DEFAULT_MOUSE_ID, button, false);
+        break;
+
+    case ACTION_MOVE:
+    case ACTION_HOVER_MOVE:
+        SDL_SendMouseMotion(0, window, SDL_DEFAULT_MOUSE_ID, relative, x, y);
+        break;
+
+    case ACTION_SCROLL:
+        SDL_SendMouseWheel(0, window, SDL_DEFAULT_MOUSE_ID, x, y, SDL_MOUSEWHEEL_NORMAL);
+        break;
+
+    default:
+        break;
+    }
+}
+
+void Android_OnMouseButtonDirect(SDL_Window *window, int sdlButton, int pressed, float x, float y)
+{
+    if (!window) {
+        return;
+    }
+
+    SDL_SendMouseMotion(0, window, SDL_DEFAULT_MOUSE_ID, false, x, y);
+    SDL_SendMouseButton(0, window, SDL_DEFAULT_MOUSE_ID, (Uint8)sdlButton, pressed ? true : false);
+}
+
+void Android_OnMouseButtonOnly(SDL_Window *window, int sdlButton, int pressed)
+{
+    if (!window) {
+        return;
+    }
+
+    SDL_SendMouseButton(0, window, SDL_DEFAULT_MOUSE_ID, (Uint8)sdlButton, pressed ? true : false);
+}
+
 #endif // SDL_VIDEO_DRIVER_ANDROID

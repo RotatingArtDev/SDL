@@ -255,6 +255,26 @@ SDL_FunctionPointer SDL_EGL_GetProcAddressInternal(SDL_VideoDevice *_this, const
         const Uint32 eglver = (((Uint32)_this->egl_data->egl_version_major) << 16) | ((Uint32)_this->egl_data->egl_version_minor);
         const bool is_egl_15_or_later = eglver >= ((((Uint32)1) << 16) | 5);
 
+#ifdef SDL_PLATFORM_ANDROID
+        {
+            const char *fna3d_gl_lib = SDL_getenv("FNA3D_OPENGL_LIBRARY");
+            const bool is_osmesa = (fna3d_gl_lib != NULL) && (SDL_strcasestr(fna3d_gl_lib, "osmesa") != NULL);
+
+            if (is_osmesa && _this->egl_data->opengl_dll_handle) {
+                void *(*OSMesaGetCurrentContext)(void) = (void *(*)(void))SDL_LoadFunction(_this->egl_data->opengl_dll_handle, "OSMesaGetCurrentContext");
+
+                if (OSMesaGetCurrentContext && OSMesaGetCurrentContext()) {
+                    SDL_FunctionPointer (*OSMesaGetProcAddress)(const char *) =
+                        (SDL_FunctionPointer (*)(const char *))SDL_LoadFunction(_this->egl_data->opengl_dll_handle, "OSMesaGetProcAddress");
+
+                    if (OSMesaGetProcAddress) {
+                        result = OSMesaGetProcAddress(proc);
+                    }
+                }
+            }
+        }
+#endif
+
         // EGL 1.5 can use eglGetProcAddress() for any symbol. 1.4 and earlier can't use it for core entry points.
         if (!result && is_egl_15_or_later && _this->egl_data->eglGetProcAddress) {
             result = _this->egl_data->eglGetProcAddress(proc);
@@ -790,28 +810,50 @@ static bool SDL_EGL_PrivateChooseConfig(SDL_VideoDevice *_this, bool set_config_
         attribs[i++] = EGL_PBUFFER_BIT;
     }
 
-    attribs[i++] = EGL_RENDERABLE_TYPE;
-    if (_this->gl_config.profile_mask == SDL_GL_CONTEXT_PROFILE_ES) {
-#ifdef EGL_KHR_create_context
-        if (_this->gl_config.major_version >= 3 &&
-            SDL_EGL_HasExtension(_this, SDL_EGL_DISPLAY_EXTENSION, "EGL_KHR_create_context")) {
-            attribs[i++] = EGL_OPENGL_ES3_BIT_KHR;
-        } else
-#endif
-            if (_this->gl_config.major_version >= 2) {
-            attribs[i++] = EGL_OPENGL_ES2_BIT;
-        } else {
-            attribs[i++] = EGL_OPENGL_ES_BIT;
-        }
-        _this->egl_data->eglBindAPI(EGL_OPENGL_ES_API);
-    } else {
-        attribs[i++] = EGL_OPENGL_BIT;
-        _this->egl_data->eglBindAPI(EGL_OPENGL_API);
-    }
+    {
+        bool skip_renderable_type = false;
 
-    if (_this->egl_data->egl_surfacetype) {
-        attribs[i++] = EGL_SURFACE_TYPE;
-        attribs[i++] = _this->egl_data->egl_surfacetype;
+#ifdef SDL_PLATFORM_ANDROID
+        const char *skip_hint = SDL_getenv("SDL_EGL_SKIP_RENDERABLE_TYPE");
+        const char *fna3d_driver = SDL_getenv("FNA3D_OPENGL_DRIVER");
+        const char *gl_driver = SDL_getenv("SDL_VIDEO_GL_DRIVER");
+        const char *fna3d_gl_lib = SDL_getenv("FNA3D_OPENGL_LIBRARY");
+
+        skip_renderable_type = (skip_hint && SDL_strcmp(skip_hint, "1") == 0) ||
+                               (fna3d_gl_lib && SDL_strcasestr(fna3d_gl_lib, "osmesa")) ||
+                               (gl_driver && SDL_strcasestr(gl_driver, "osmesa")) ||
+                               (fna3d_driver && (SDL_strcasecmp(fna3d_driver, "gl4es") == 0 ||
+                                                 SDL_strcasecmp(fna3d_driver, "zink") == 0 ||
+                                                 SDL_strcasecmp(fna3d_driver, "zink25") == 0 ||
+                                                 SDL_strcasecmp(fna3d_driver, "virgl") == 0 ||
+                                                 SDL_strcasecmp(fna3d_driver, "freedreno") == 0));
+#endif
+
+        if (!skip_renderable_type) {
+            attribs[i++] = EGL_RENDERABLE_TYPE;
+            if (_this->gl_config.profile_mask == SDL_GL_CONTEXT_PROFILE_ES) {
+#ifdef EGL_KHR_create_context
+                if (_this->gl_config.major_version >= 3 &&
+                    SDL_EGL_HasExtension(_this, SDL_EGL_DISPLAY_EXTENSION, "EGL_KHR_create_context")) {
+                    attribs[i++] = EGL_OPENGL_ES3_BIT_KHR;
+                } else
+#endif
+                    if (_this->gl_config.major_version >= 2) {
+                    attribs[i++] = EGL_OPENGL_ES2_BIT;
+                } else {
+                    attribs[i++] = EGL_OPENGL_ES_BIT;
+                }
+                _this->egl_data->eglBindAPI(EGL_OPENGL_ES_API);
+            } else {
+                attribs[i++] = EGL_OPENGL_BIT;
+                _this->egl_data->eglBindAPI(EGL_OPENGL_API);
+            }
+        }
+
+        if (!skip_renderable_type && _this->egl_data->egl_surfacetype) {
+            attribs[i++] = EGL_SURFACE_TYPE;
+            attribs[i++] = _this->egl_data->egl_surfacetype;
+        }
     }
 
     attribs[i++] = EGL_NONE;
@@ -954,6 +996,10 @@ SDL_GLContext SDL_EGL_CreateContext(SDL_VideoDevice *_this, EGLSurface egl_surfa
     EGLint major_version = _this->gl_config.major_version;
     EGLint minor_version = _this->gl_config.minor_version;
     bool profile_es = (profile_mask == SDL_GL_CONTEXT_PROFILE_ES);
+    bool android_context_attrs = false;
+#ifdef SDL_PLATFORM_ANDROID
+    bool force_es_api = false;
+#endif
 
     if (!_this->egl_data) {
         SDL_SetError("EGL not initialized");
@@ -982,8 +1028,39 @@ SDL_GLContext SDL_EGL_CreateContext(SDL_VideoDevice *_this, EGLSurface egl_surfa
     }
 #endif
 
+#ifdef SDL_PLATFORM_ANDROID
+    {
+        const char *fna3d_driver = SDL_getenv("FNA3D_OPENGL_DRIVER");
+        const char *gl_driver = SDL_getenv("SDL_VIDEO_GL_DRIVER");
+        const char *fna3d_gl_lib = SDL_getenv("FNA3D_OPENGL_LIBRARY");
+        const bool is_osmesa = ((gl_driver != NULL) && (SDL_strcasestr(gl_driver, "osmesa") != NULL)) ||
+                               ((fna3d_gl_lib != NULL) && (SDL_strcasestr(fna3d_gl_lib, "osmesa") != NULL));
+        const bool is_gl4es = (fna3d_driver != NULL) && SDL_strcasecmp(fna3d_driver, "gl4es") == 0;
+        const bool is_zink = (fna3d_driver != NULL) && (SDL_strcasecmp(fna3d_driver, "zink") == 0 ||
+                                                        SDL_strcasecmp(fna3d_driver, "zink25") == 0 ||
+                                                        SDL_strcasecmp(fna3d_driver, "virgl") == 0 ||
+                                                        SDL_strcasecmp(fna3d_driver, "freedreno") == 0);
+
+        if (is_gl4es || is_zink || is_osmesa) {
+            int gles_version = 3;
+
+            if (is_gl4es) {
+                const char *libgl_es = SDL_getenv("LIBGL_ES");
+                if (libgl_es && SDL_strcmp(libgl_es, "2") == 0) {
+                    gles_version = 2;
+                }
+            }
+
+            attribs[attr++] = EGL_CONTEXT_CLIENT_VERSION;
+            attribs[attr++] = gles_version;
+            force_es_api = true;
+            android_context_attrs = true;
+        }
+    }
+#endif
     // Set the context version and other attributes.
-    if ((major_version < 3 || (minor_version == 0 && profile_es)) &&
+    if (!android_context_attrs &&
+        (major_version < 3 || (minor_version == 0 && profile_es)) &&
         _this->gl_config.flags == 0 &&
         (profile_mask == 0 || profile_es)) {
         /* Create a context without using EGL_KHR_create_context attribs.
@@ -996,7 +1073,7 @@ SDL_GLContext SDL_EGL_CreateContext(SDL_VideoDevice *_this, EGLSurface egl_surfa
             attribs[attr++] = EGL_CONTEXT_CLIENT_VERSION;
             attribs[attr++] = SDL_max(major_version, 1);
         }
-    } else {
+    } else if (!android_context_attrs) {
 #ifdef EGL_KHR_create_context
         /* The Major/minor version, context profiles, and context flags can
          * only be specified when this extension is available.
@@ -1062,12 +1139,24 @@ SDL_GLContext SDL_EGL_CreateContext(SDL_VideoDevice *_this, EGLSurface egl_surfa
     attribs[attr++] = EGL_NONE;
 
     // Bind the API
+#ifdef SDL_PLATFORM_ANDROID
+    if (profile_es || force_es_api) {
+        _this->egl_data->apitype = EGL_OPENGL_ES_API;
+    } else {
+        _this->egl_data->apitype = EGL_OPENGL_API;
+    }
+#else
     if (profile_es) {
         _this->egl_data->apitype = EGL_OPENGL_ES_API;
     } else {
         _this->egl_data->apitype = EGL_OPENGL_API;
     }
-    _this->egl_data->eglBindAPI(_this->egl_data->apitype);
+#endif
+
+    if (_this->egl_data->eglBindAPI(_this->egl_data->apitype) == EGL_FALSE) {
+        SDL_EGL_SetError("Could not bind EGL API", "eglBindAPI");
+        return NULL;
+    }
 
     egl_context = _this->egl_data->eglCreateContext(_this->egl_data->egl_display,
                                                     _this->egl_data->egl_config,

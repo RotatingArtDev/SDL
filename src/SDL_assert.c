@@ -213,7 +213,7 @@ static SDL_AssertState SDLCALL SDL_PromptAssertion(const SDL_AssertData *data, v
     window = SDL_GetToplevelForKeyboardFocus();
     if (window) {
         if (window->fullscreen_exclusive) {
-            SDL_MinimizeWindow(window);
+            // RALCore keeps the Android window active while showing assertion UI.
         } else {
             // !!! FIXME: ungrab the input if we're not fullscreen?
             // No need to mess with the window

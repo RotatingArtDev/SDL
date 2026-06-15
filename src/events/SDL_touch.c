@@ -33,6 +33,144 @@ static bool finger_touching = false;
 static SDL_FingerID track_fingerid;
 static SDL_TouchID track_touchid;
 
+#define RAL_MAX_TRACKED_FINGERS 10
+static int ral_multitouch_finger_count;
+static SDL_FingerID ral_multitouch_fingers[RAL_MAX_TRACKED_FINGERS];
+static float ral_multitouch_finger_x[RAL_MAX_TRACKED_FINGERS];
+static float ral_multitouch_finger_y[RAL_MAX_TRACKED_FINGERS];
+static SDL_FingerID ral_multitouch_active_finger;
+
+#define RAL_MAX_CONSUMED_FINGERS 10
+static int ral_consumed_finger_count;
+static SDL_FingerID ral_consumed_fingers[RAL_MAX_CONSUMED_FINGERS];
+
+static bool SDL_IsFingerConsumed(SDL_FingerID fingerid)
+{
+    for (int i = 0; i < ral_consumed_finger_count; ++i) {
+        if (ral_consumed_fingers[i] == fingerid) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void SDL_ConsumeFingerTouch(int fingerId)
+{
+    SDL_FingerID fingerid = (SDL_FingerID)fingerId;
+
+    if (ral_consumed_finger_count >= RAL_MAX_CONSUMED_FINGERS || SDL_IsFingerConsumed(fingerid)) {
+        return;
+    }
+
+    ral_consumed_fingers[ral_consumed_finger_count++] = fingerid;
+}
+
+void SDL_ReleaseFingerTouch(int fingerId)
+{
+    SDL_FingerID fingerid = (SDL_FingerID)fingerId;
+
+    for (int i = 0; i < ral_consumed_finger_count; ++i) {
+        if (ral_consumed_fingers[i] == fingerid) {
+            SDL_memmove(&ral_consumed_fingers[i],
+                        &ral_consumed_fingers[i + 1],
+                        (ral_consumed_finger_count - i - 1) * sizeof(ral_consumed_fingers[i]));
+            --ral_consumed_finger_count;
+            return;
+        }
+    }
+}
+
+void SDL_ClearConsumedFingers(void)
+{
+    ral_consumed_finger_count = 0;
+}
+
+static bool SDL_TouchMouseMultitouchEnabled(void)
+{
+    return SDL_GetHintBoolean(SDL_HINT_TOUCH_MOUSE_MULTITOUCH, false);
+}
+
+static int SDL_FindMultitouchFinger(SDL_FingerID fingerid)
+{
+    for (int i = 0; i < ral_multitouch_finger_count; ++i) {
+        if (ral_multitouch_fingers[i] == fingerid) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void SDL_AddMultitouchFinger(SDL_FingerID fingerid, float x, float y)
+{
+    int index = SDL_FindMultitouchFinger(fingerid);
+
+    if (index >= 0) {
+        ral_multitouch_finger_x[index] = x;
+        ral_multitouch_finger_y[index] = y;
+        return;
+    }
+
+    if (ral_multitouch_finger_count >= RAL_MAX_TRACKED_FINGERS) {
+        return;
+    }
+
+    ral_multitouch_fingers[ral_multitouch_finger_count] = fingerid;
+    ral_multitouch_finger_x[ral_multitouch_finger_count] = x;
+    ral_multitouch_finger_y[ral_multitouch_finger_count] = y;
+    ++ral_multitouch_finger_count;
+}
+
+static void SDL_UpdateMultitouchFinger(SDL_FingerID fingerid, float x, float y)
+{
+    int index = SDL_FindMultitouchFinger(fingerid);
+
+    if (index >= 0) {
+        ral_multitouch_finger_x[index] = x;
+        ral_multitouch_finger_y[index] = y;
+    }
+}
+
+static void SDL_RemoveMultitouchFinger(SDL_FingerID fingerid)
+{
+    int index = SDL_FindMultitouchFinger(fingerid);
+
+    if (index < 0) {
+        return;
+    }
+
+    SDL_memmove(&ral_multitouch_fingers[index],
+                &ral_multitouch_fingers[index + 1],
+                (ral_multitouch_finger_count - index - 1) * sizeof(ral_multitouch_fingers[index]));
+    SDL_memmove(&ral_multitouch_finger_x[index],
+                &ral_multitouch_finger_x[index + 1],
+                (ral_multitouch_finger_count - index - 1) * sizeof(ral_multitouch_finger_x[index]));
+    SDL_memmove(&ral_multitouch_finger_y[index],
+                &ral_multitouch_finger_y[index + 1],
+                (ral_multitouch_finger_count - index - 1) * sizeof(ral_multitouch_finger_y[index]));
+    --ral_multitouch_finger_count;
+}
+
+static void SDL_GetTouchMousePosition(SDL_Window *window, float x, float y, float *pos_x, float *pos_y)
+{
+    float max_x = (window->w > 0) ? (float)(window->w - 1) : 0.0f;
+    float max_y = (window->h > 0) ? (float)(window->h - 1) : 0.0f;
+
+    *pos_x = x * (float)window->w;
+    *pos_y = y * (float)window->h;
+
+    if (*pos_x < 0.0f) {
+        *pos_x = 0.0f;
+    } else if (*pos_x > max_x) {
+        *pos_x = max_x;
+    }
+
+    if (*pos_y < 0.0f) {
+        *pos_y = 0.0f;
+    } else if (*pos_y > max_y) {
+        *pos_y = max_y;
+    }
+}
+
 // Public functions
 bool SDL_InitTouch(void)
 {
@@ -264,49 +402,90 @@ void SDL_SendTouch(Uint64 timestamp, SDL_TouchID id, SDL_FingerID fingerid, SDL_
     // SDL_HINT_TOUCH_MOUSE_EVENTS: controlling whether touch events should generate synthetic mouse events
     // SDL_HINT_VITA_TOUCH_MOUSE_DEVICE: controlling which touchpad should generate synthetic mouse events, PSVita-only
     {
+        const bool is_consumed = SDL_IsFingerConsumed(fingerid);
+        const bool multitouch_enabled = SDL_TouchMouseMultitouchEnabled();
+
         // FIXME: maybe we should only restrict to a few SDL_TouchDeviceType
         if ((id != SDL_MOUSE_TOUCHID) && (id != SDL_PEN_TOUCHID)) {
 #ifdef SDL_PLATFORM_VITA
-            if (mouse->touch_mouse_events && ((mouse->vita_touch_mouse_device == id) || (mouse->vita_touch_mouse_device == 3))) {
+            if (mouse->touch_mouse_events && !is_consumed && ((mouse->vita_touch_mouse_device == id) || (mouse->vita_touch_mouse_device == 3))) {
 #else
-            if (mouse->touch_mouse_events) {
+            if (mouse->touch_mouse_events && !is_consumed) {
 #endif
                 if (window) {
-                    if (down) {
+                    if (multitouch_enabled) {
+                        if (down) {
+                            float pos_x, pos_y;
+
+                            SDL_GetTouchMousePosition(window, x, y, &pos_x, &pos_y);
+                            SDL_AddMultitouchFinger(fingerid, x, y);
+                            ral_multitouch_active_finger = fingerid;
+                            finger_touching = true;
+                            track_touchid = id;
+                            track_fingerid = fingerid;
+
+                            SDL_SendMouseMotion(timestamp, window, SDL_TOUCH_MOUSEID, false, pos_x, pos_y);
+                            SDL_SendMouseButton(timestamp, window, SDL_TOUCH_MOUSEID, SDL_BUTTON_LEFT, true);
+                        } else {
+                            const int finger_index = SDL_FindMultitouchFinger(fingerid);
+                            const bool was_active = (fingerid == ral_multitouch_active_finger);
+
+                            if (finger_index >= 0) {
+                                float pos_x, pos_y;
+
+                                SDL_GetTouchMousePosition(window, ral_multitouch_finger_x[finger_index], ral_multitouch_finger_y[finger_index], &pos_x, &pos_y);
+                                SDL_SendMouseMotion(timestamp, window, SDL_TOUCH_MOUSEID, false, pos_x, pos_y);
+                                SDL_SendMouseButton(timestamp, window, SDL_TOUCH_MOUSEID, SDL_BUTTON_LEFT, false);
+                            }
+
+                            SDL_RemoveMultitouchFinger(fingerid);
+
+                            if (was_active && ral_multitouch_finger_count > 0) {
+                                ral_multitouch_active_finger = ral_multitouch_fingers[ral_multitouch_finger_count - 1];
+                                track_fingerid = ral_multitouch_active_finger;
+                            } else if (ral_multitouch_finger_count == 0) {
+                                ral_multitouch_active_finger = 0;
+                                finger_touching = false;
+                            }
+                        }
+                    } else if (down) {
                         if (finger_touching == false) {
-                            float pos_x = (x * (float)window->w);
-                            float pos_y = (y * (float)window->h);
-                            if (pos_x < 0) {
-                                pos_x = 0;
-                            }
-                            if (pos_x > (float)(window->w - 1)) {
-                                pos_x = (float)(window->w - 1);
-                            }
-                            if (pos_y < 0.0f) {
-                                pos_y = 0.0f;
-                            }
-                            if (pos_y > (float)(window->h - 1)) {
-                                pos_y = (float)(window->h - 1);
-                            }
+                            float pos_x, pos_y;
+
+                            SDL_GetTouchMousePosition(window, x, y, &pos_x, &pos_y);
                             SDL_SendMouseMotion(timestamp, window, SDL_TOUCH_MOUSEID, false, pos_x, pos_y);
                             SDL_SendMouseButton(timestamp, window, SDL_TOUCH_MOUSEID, SDL_BUTTON_LEFT, true);
                         }
-                    } else {
-                        if (finger_touching == true && track_touchid == id && track_fingerid == fingerid) {
-                            SDL_SendMouseButton(timestamp, window, SDL_TOUCH_MOUSEID, SDL_BUTTON_LEFT, false);
-                        }
+                    } else if (finger_touching == true && track_touchid == id && track_fingerid == fingerid) {
+                        SDL_SendMouseButton(timestamp, window, SDL_TOUCH_MOUSEID, SDL_BUTTON_LEFT, false);
                     }
                 }
-                if (down) {
-                    if (finger_touching == false) {
-                        finger_touching = true;
-                        track_touchid = id;
-                        track_fingerid = fingerid;
-                    }
-                } else {
-                    if (finger_touching == true && track_touchid == id && track_fingerid == fingerid) {
+
+                if (!multitouch_enabled) {
+                    if (down) {
+                        if (finger_touching == false) {
+                            finger_touching = true;
+                            track_touchid = id;
+                            track_fingerid = fingerid;
+                        }
+                    } else if (finger_touching == true && track_touchid == id && track_fingerid == fingerid) {
                         finger_touching = false;
                     }
+                }
+            } else if (is_consumed && !down) {
+                if (multitouch_enabled) {
+                    const bool was_active = (fingerid == ral_multitouch_active_finger);
+
+                    SDL_RemoveMultitouchFinger(fingerid);
+                    if (was_active && ral_multitouch_finger_count > 0) {
+                        ral_multitouch_active_finger = ral_multitouch_fingers[ral_multitouch_finger_count - 1];
+                        track_fingerid = ral_multitouch_active_finger;
+                    } else if (ral_multitouch_finger_count == 0) {
+                        ral_multitouch_active_finger = 0;
+                        finger_touching = false;
+                    }
+                } else if (finger_touching == true && track_touchid == id && track_fingerid == fingerid) {
+                    finger_touching = false;
                 }
             }
         }
@@ -387,24 +566,24 @@ void SDL_SendTouchMotion(Uint64 timestamp, SDL_TouchID id, SDL_FingerID fingerid
 
     // SDL_HINT_TOUCH_MOUSE_EVENTS: controlling whether touch events should generate synthetic mouse events
     {
+        const bool is_consumed = SDL_IsFingerConsumed(fingerid);
+        const bool multitouch_enabled = SDL_TouchMouseMultitouchEnabled();
+
         if ((id != SDL_MOUSE_TOUCHID) && (id != SDL_PEN_TOUCHID)) {
-            if (mouse->touch_mouse_events) {
+            if (mouse->touch_mouse_events && !is_consumed) {
                 if (window) {
-                    if (finger_touching == true && track_touchid == id && track_fingerid == fingerid) {
-                        float pos_x = (x * (float)window->w);
-                        float pos_y = (y * (float)window->h);
-                        if (pos_x < 0.0f) {
-                            pos_x = 0.0f;
+                    if (multitouch_enabled) {
+                        SDL_UpdateMultitouchFinger(fingerid, x, y);
+                        if (finger_touching == true && fingerid == ral_multitouch_active_finger) {
+                            float pos_x, pos_y;
+
+                            SDL_GetTouchMousePosition(window, x, y, &pos_x, &pos_y);
+                            SDL_SendMouseMotion(timestamp, window, SDL_TOUCH_MOUSEID, false, pos_x, pos_y);
                         }
-                        if (pos_x > (float)(window->w - 1)) {
-                            pos_x = (float)(window->w - 1);
-                        }
-                        if (pos_y < 0.0f) {
-                            pos_y = 0.0f;
-                        }
-                        if (pos_y > (float)(window->h - 1)) {
-                            pos_y = (float)(window->h - 1);
-                        }
+                    } else if (finger_touching == true && track_touchid == id && track_fingerid == fingerid) {
+                        float pos_x, pos_y;
+
+                        SDL_GetTouchMousePosition(window, x, y, &pos_x, &pos_y);
                         SDL_SendMouseMotion(timestamp, window, SDL_TOUCH_MOUSEID, false, pos_x, pos_y);
                     }
                 }
@@ -497,4 +676,9 @@ void SDL_QuitTouch(void)
 
     SDL_free(SDL_touchDevices);
     SDL_touchDevices = NULL;
+
+    finger_touching = false;
+    ral_multitouch_finger_count = 0;
+    ral_multitouch_active_finger = 0;
+    ral_consumed_finger_count = 0;
 }

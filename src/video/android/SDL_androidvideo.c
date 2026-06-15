@@ -39,19 +39,13 @@
 #include "SDL_androidwindow.h"
 #include "SDL_androidvulkan.h"
 #include "SDL_androidmessagebox.h"
+#include "SDL_androidrenderer.h"
 
 #define ANDROID_VID_DRIVER_NAME "android"
 
 // Initialization/Query functions
 static bool Android_VideoInit(SDL_VideoDevice *_this);
 static void Android_VideoQuit(SDL_VideoDevice *_this);
-
-#include "../SDL_egl_c.h"
-#define Android_GLES_GetProcAddress  SDL_EGL_GetProcAddressInternal
-#define Android_GLES_UnloadLibrary   SDL_EGL_UnloadLibrary
-#define Android_GLES_SetSwapInterval SDL_EGL_SetSwapInterval
-#define Android_GLES_GetSwapInterval SDL_EGL_GetSwapInterval
-#define Android_GLES_DestroyContext   SDL_EGL_DestroyContext
 
 // Android driver bootstrap functions
 
@@ -110,21 +104,40 @@ static SDL_VideoDevice *Android_CreateDevice(void)
     device->SetWindowFullscreen = Android_SetWindowFullscreen;
     device->MinimizeWindow = Android_MinimizeWindow;
     device->SetWindowResizable = Android_SetWindowResizable;
+    device->SetWindowPosition = Android_SetWindowPosition;
+    device->SetWindowSize = Android_SetWindowSize;
+    device->GetWindowSizeInPixels = Android_GetWindowSizeInPixels;
     device->DestroyWindow = Android_DestroyWindow;
 
     device->free = Android_DeleteDevice;
 
     // GL pointers
 #ifdef SDL_VIDEO_OPENGL_EGL
-    device->GL_LoadLibrary = Android_GLES_LoadLibrary;
-    device->GL_GetProcAddress = Android_GLES_GetProcAddress;
-    device->GL_UnloadLibrary = Android_GLES_UnloadLibrary;
-    device->GL_CreateContext = Android_GLES_CreateContext;
-    device->GL_MakeCurrent = Android_GLES_MakeCurrent;
-    device->GL_SetSwapInterval = Android_GLES_SetSwapInterval;
-    device->GL_GetSwapInterval = Android_GLES_GetSwapInterval;
-    device->GL_SwapWindow = Android_GLES_SwapWindow;
-    device->GL_DestroyContext = Android_GLES_DestroyContext;
+    {
+        const char *renderer_name = SDL_getenv("SDL_RENDERER");
+
+        if (!renderer_name || !*renderer_name) {
+            renderer_name = SDL_getenv("FNA3D_OPENGL_DRIVER");
+        }
+        if (!renderer_name || !*renderer_name) {
+            renderer_name = "native";
+        }
+
+        if (!Android_LoadRenderer(renderer_name)) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO,
+                        "Failed to load Android renderer '%s', falling back to native",
+                        renderer_name);
+            Android_LoadRenderer("native");
+        }
+
+        if (!Android_SetupGLFunctions(device)) {
+            SDL_free(data);
+            SDL_free(device);
+            return NULL;
+        }
+
+        SDL_LogInfo(SDL_LOG_CATEGORY_VIDEO, "Android renderer initialized: %s", Android_GetCurrentRenderer());
+    }
 #endif
 
 #ifdef SDL_VIDEO_VULKAN
@@ -185,6 +198,26 @@ bool Android_VideoInit(SDL_VideoDevice *_this)
     display->natural_orientation = Android_JNI_GetDisplayNaturalOrientation();
     display->current_orientation = Android_JNI_GetDisplayCurrentOrientation();
     display->content_scale = Android_ScreenDensity;
+
+    {
+        static const int alt_heights[] = {
+            480, 600, 720, 768, 800, 960, 1024, 1080, 1152, 1280, 1440, 1536, 1600, 1792, 1920
+        };
+
+        for (int i = 0; i < SDL_arraysize(alt_heights); ++i) {
+            if (alt_heights[i] < Android_DeviceHeight) {
+                SDL_DisplayMode alt_mode;
+
+                SDL_zero(alt_mode);
+                alt_mode.format = Android_ScreenFormat;
+                alt_mode.w = (alt_heights[i] * Android_DeviceWidth) / Android_DeviceHeight;
+                alt_mode.h = alt_heights[i];
+                alt_mode.pixel_density = 1.0f;
+                alt_mode.refresh_rate = Android_ScreenRate;
+                SDL_AddFullscreenDisplayMode(display, &alt_mode);
+            }
+        }
+    }
 
     Android_InitTouch();
 

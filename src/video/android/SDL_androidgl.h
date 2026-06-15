@@ -3,7 +3,7 @@
   Copyright (C) 1997-2025 Sam Lantinga <slouken@libsdl.org>
 
   This software is provided 'as-is', without any express or implied
-  warranty.  In no event will the authors be held liable for any damages
+  warranty. In no event will the authors be held liable for any damages
   arising from the use of this software.
 
   Permission is granted to anyone to use this software for any purpose,
@@ -18,14 +18,20 @@
      misrepresented as being the original software.
   3. This notice may not be removed or altered from any source distribution.
 */
-#include "SDL_internal.h"
 
 #ifndef SDL_androidgl_h_
 #define SDL_androidgl_h_
 
+#include "../SDL_sysvideo.h"
+
+extern bool Android_GLES_LoadLibrary(SDL_VideoDevice *_this, const char *path);
+extern SDL_FunctionPointer Android_GLES_GetProcAddress(SDL_VideoDevice *_this, const char *proc);
+extern void Android_GLES_UnloadLibrary(SDL_VideoDevice *_this);
 extern SDL_GLContext Android_GLES_CreateContext(SDL_VideoDevice *_this, SDL_Window *window);
 extern bool Android_GLES_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL_GLContext context);
+extern bool Android_GLES_SetSwapInterval(SDL_VideoDevice *_this, int interval);
+extern bool Android_GLES_GetSwapInterval(SDL_VideoDevice *_this, int *interval);
 extern bool Android_GLES_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window);
-extern bool Android_GLES_LoadLibrary(SDL_VideoDevice *_this, const char *path);
+extern bool Android_GLES_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context);
 
 #endif // SDL_androidgl_h_

@@ -31,6 +31,9 @@ extern void Android_SetWindowTitle(SDL_VideoDevice *_this, SDL_Window *window);
 extern SDL_FullscreenResult Android_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window *window, SDL_VideoDisplay *display, SDL_FullscreenOp fullscreen);
 extern void Android_MinimizeWindow(SDL_VideoDevice *_this, SDL_Window *window);
 extern void Android_SetWindowResizable(SDL_VideoDevice *_this, SDL_Window *window, bool resizable);
+extern bool Android_SetWindowPosition(SDL_VideoDevice *_this, SDL_Window *window);
+extern void Android_SetWindowSize(SDL_VideoDevice *_this, SDL_Window *window);
+extern void Android_GetWindowSizeInPixels(SDL_VideoDevice *_this, SDL_Window *window, int *w, int *h);
 
 extern void Android_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window);
 extern SDL_Window *Android_Window;

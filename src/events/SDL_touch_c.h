@@ -51,6 +51,11 @@ extern void SDL_SendTouch(Uint64 timestamp, SDL_TouchID id, SDL_FingerID fingeri
 // Send a touch motion event for a touch
 extern void SDL_SendTouchMotion(Uint64 timestamp, SDL_TouchID id, SDL_FingerID fingerid, SDL_Window *window, float x, float y, float pressure);
 
+// Mark touch fingers consumed by platform controls so they don't synthesize mouse events
+extern void SDL_ConsumeFingerTouch(int fingerId);
+extern void SDL_ReleaseFingerTouch(int fingerId);
+extern void SDL_ClearConsumedFingers(void);
+
 // Remove a touch
 extern void SDL_DelTouch(SDL_TouchID id);
 

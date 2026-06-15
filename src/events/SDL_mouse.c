@@ -944,7 +944,8 @@ static void SDL_PrivateSendMouseButton(Uint64 timestamp, SDL_Window *window, SDL
         SDL_UpdateMouseFocus(window, mouse->x, mouse->y, buttonstate, true);
     }
 
-    if (buttonstate == source->buttonstate) {
+    if (buttonstate == source->buttonstate &&
+        !(mouseID == SDL_TOUCH_MOUSEID && SDL_GetHintBoolean(SDL_HINT_TOUCH_MOUSE_MULTITOUCH, false))) {
         // Ignore this event, no state change
         return;
     }
