@@ -641,7 +641,11 @@ JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(nativeSetupJNI)(JNIEnv *env, jclass cl
     Android_JNI_SetEnv(env);
 
     if (!mJavaVM) {
-        __android_log_print(ANDROID_LOG_ERROR, "SDL", "failed to found a JavaVM");
+        /* SDL can be loaded as a DT_NEEDED dependency before JNI_OnLoad is
+         * invoked. Recover the VM from the JNIEnv supplied by Java. */
+        if ((*env)->GetJavaVM(env, &mJavaVM) != JNI_OK || !mJavaVM) {
+            __android_log_print(ANDROID_LOG_ERROR, "SDL", "failed to obtain a JavaVM");
+        }
     }
 
     /* Use a mutex to prevent concurrency issues between Java Activity and Native thread code, when using 'Android_Window'.
@@ -2124,6 +2128,11 @@ int Android_JNI_GetPowerInfo(int *plugged, int *charged, int *battery, int *seco
 void Android_JNI_InitTouch(void)
 {
     JNIEnv *env = Android_JNI_GetEnv();
+    if (!env || !mActivityClass || !midInitTouch) {
+        __android_log_print(ANDROID_LOG_ERROR, "SDL",
+                            "Skipping touch initialization because JNI is not ready");
+        return;
+    }
     (*env)->CallStaticVoidMethod(env, mActivityClass, midInitTouch);
 }
 
