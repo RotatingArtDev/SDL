@@ -1454,13 +1454,14 @@ JNIEXPORT jint JNICALL SDL_JAVA_INTERFACE(nativeGetMouseStateY)(
 JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(nativeConsumeFingerTouch)(
     JNIEnv *env, jclass jcls, jint fingerId)
 {
-    SDL_ConsumeFingerTouch((int)fingerId);
+    // Match Android_OnTouch: Java pointer IDs start at 0, SDL3 finger IDs at 1.
+    SDL_ConsumeFingerTouch((int)fingerId + 1);
 }
 
 JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(nativeReleaseFingerTouch)(
     JNIEnv *env, jclass jcls, jint fingerId)
 {
-    SDL_ReleaseFingerTouch((int)fingerId);
+    SDL_ReleaseFingerTouch((int)fingerId + 1);
 }
 
 JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(nativeClearConsumedFingers)(
