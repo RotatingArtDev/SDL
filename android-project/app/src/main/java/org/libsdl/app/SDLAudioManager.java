@@ -222,6 +222,9 @@ public class SDLAudioManager {
         }
         desiredFrames = Math.max(desiredFrames, (minBufferSize + frameSize - 1) / frameSize);
 
+        // RAL: Absorb scheduling jitter in emulated games.
+        desiredFrames = Math.max(desiredFrames, 4096);
+
         int[] results = new int[4];
 
         if (isCapture) {
@@ -250,7 +253,8 @@ public class SDLAudioManager {
 
         } else {
             if (mAudioTrack == null) {
-                mAudioTrack = new AudioTrack(AudioManager.STREAM_MUSIC, sampleRate, channelConfig, audioFormat, desiredFrames * frameSize, AudioTrack.MODE_STREAM);
+                // RAL: Prefer low-latency game playback with the upstream constructor as fallback.
+                mAudioTrack = RALAudio.createTrack(sampleRate, channelConfig, audioFormat, desiredFrames * frameSize);
 
                 // Instantiating AudioTrack can "succeed" without an exception and the track may still be invalid
                 // Ref: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/master/media/java/android/media/AudioTrack.java

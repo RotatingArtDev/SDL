@@ -113,7 +113,7 @@ include $(BUILD_STATIC_LIBRARY)
 
 ###########################
 #
-# SDL main static library
+# RAL: Package the legacy SetMain trampoline as libmain.so for ndk-build.
 #
 ###########################
 
@@ -123,8 +123,12 @@ LOCAL_C_INCLUDES := $(LOCAL_PATH)/include
 
 LOCAL_MODULE := SDL2_main
 
-LOCAL_MODULE_FILENAME := libSDL2main
+# RAL: Include the standalone launcher entry point.
+LOCAL_SRC_FILES := \
+	$(wildcard $(LOCAL_PATH)/src/main/android/*.c)
 
-include $(BUILD_STATIC_LIBRARY)
+LOCAL_MODULE_FILENAME := libmain
+
+include $(BUILD_SHARED_LIBRARY)
 
 $(call import-module,android/cpufeatures)

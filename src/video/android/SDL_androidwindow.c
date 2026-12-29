@@ -32,6 +32,8 @@
 #include "SDL_androidvideo.h"
 #include "SDL_androidwindow.h"
 #include "SDL_hints.h"
+/* RAL: Detect software rendering before claiming the native window. */
+#include "RAL_androidgl.h"
 
 /* Currently only one window */
 SDL_Window *Android_Window = NULL;
@@ -81,7 +83,10 @@ int Android_CreateWindow(_THIS, SDL_Window *window)
     /* Do not create EGLSurface for Vulkan window since it will then make the window
        incompatible with vkCreateAndroidSurfaceKHR */
 #ifdef SDL_VIDEO_OPENGL_EGL
-    if (window->flags & SDL_WINDOW_OPENGL) {
+    /* RAL: OSMesa locks the native window directly and cannot share it with EGL. */
+    if (RAL_OSMesaLibrary()) {
+        data->egl_surface = EGL_NO_SURFACE;
+    } else if (window->flags & SDL_WINDOW_OPENGL) {
         data->egl_surface = SDL_EGL_CreateSurface(_this, (NativeWindowType)data->native_window);
 
         if (data->egl_surface == EGL_NO_SURFACE) {

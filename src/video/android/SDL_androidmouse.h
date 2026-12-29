@@ -26,6 +26,8 @@
 
 extern void Android_InitMouse(void);
 extern void Android_OnMouse(SDL_Window *window, int button, int action, float x, float y, SDL_bool relative);
+/* RAL: Inject virtual buttons without changing the physical mouse state. */
+extern void Android_OnMouseDirect(SDL_Window *window, int button, int action, float x, float y, SDL_bool relative);
 extern void Android_QuitMouse(void);
 
 #endif /* SDL_androidmouse_h_ */

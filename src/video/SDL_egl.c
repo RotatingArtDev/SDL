@@ -38,6 +38,11 @@
 #include "SDL_loadso.h"
 #include "SDL_hints.h"
 
+/* RAL: Keep Android backend overrides private to this translation unit. */
+#ifdef __ANDROID__
+#include "android/RAL_egl.h"
+#endif
+
 #ifdef EGL_KHR_create_context
 /* EGL_OPENGL_ES3_BIT_KHR was added in version 13 of the extension. */
 #ifndef EGL_OPENGL_ES3_BIT_KHR
@@ -248,6 +253,11 @@ void *SDL_EGL_GetProcAddress(_THIS, const char *proc)
     if (_this->egl_data) {
         const Uint32 eglver = (((Uint32)_this->egl_data->egl_version_major) << 16) | ((Uint32)_this->egl_data->egl_version_minor);
         const SDL_bool is_egl_15_or_later = eglver >= ((((Uint32)1) << 16) | 5);
+
+        /* RAL: Prefer the current OSMesa context before falling back to EGL. */
+#ifdef __ANDROID__
+        retval = RAL_EGL_GetOSMesaProcAddress(_this->egl_data->opengl_dll_handle, proc);
+#endif
 
         /* EGL 1.5 can use eglGetProcAddress() for any symbol. 1.4 and earlier can't use it for core entry points. */
         if (!retval && is_egl_15_or_later && _this->egl_data->eglGetProcAddress) {
@@ -776,6 +786,8 @@ static int SDL_EGL_PrivateChooseConfig(_THIS, SDL_bool set_config_caveat_none)
         attribs[i++] = EGL_PBUFFER_BIT;
     }
 
+    /* RAL: Android GL wrappers need configs without renderable or surface type filters. */
+#ifndef __ANDROID__
     attribs[i++] = EGL_RENDERABLE_TYPE;
     if (_this->gl_config.profile_mask == SDL_GL_CONTEXT_PROFILE_ES) {
 #ifdef EGL_KHR_create_context
@@ -799,6 +811,7 @@ static int SDL_EGL_PrivateChooseConfig(_THIS, SDL_bool set_config_caveat_none)
         attribs[i++] = EGL_SURFACE_TYPE;
         attribs[i++] = _this->egl_data->egl_surfacetype;
     }
+#endif /* RAL: Keep SDL's config filters outside Android. */
 
     attribs[i++] = EGL_NONE;
 
@@ -944,6 +957,9 @@ SDL_GLContext SDL_EGL_CreateContext(_THIS, EGLSurface egl_surface)
     EGLint major_version = _this->gl_config.major_version;
     EGLint minor_version = _this->gl_config.minor_version;
     SDL_bool profile_es = (profile_mask == SDL_GL_CONTEXT_PROFILE_ES);
+#ifdef __ANDROID__ /* RAL: Select the wrapper's actual GLES version once. */
+    const EGLint gles_version = RAL_EGL_GetGLESVersion();
+#endif
 
     if (!_this->egl_data) {
         SDL_SetError("EGL not initialized");
@@ -973,6 +989,13 @@ SDL_GLContext SDL_EGL_CreateContext(_THIS, EGLSurface egl_surface)
 #endif
 
     /* Set the context version and other attributes. */
+    /* RAL: Override only the EGL context and binding, not SDL's requested profile. */
+#ifdef __ANDROID__
+    if (gles_version) {
+        attribs[attr++] = EGL_CONTEXT_CLIENT_VERSION;
+        attribs[attr++] = gles_version;
+    } else
+#endif
     if ((major_version < 3 || (minor_version == 0 && profile_es)) &&
         _this->gl_config.flags == 0 &&
         (profile_mask == 0 || profile_es)) {
@@ -1028,12 +1051,20 @@ SDL_GLContext SDL_EGL_CreateContext(_THIS, EGLSurface egl_surface)
     attribs[attr++] = EGL_NONE;
 
     /* Bind the API */
+#ifdef __ANDROID__ /* RAL: Wrappers use ES even for a requested desktop profile. */
+    if (profile_es || gles_version) {
+#else
     if (profile_es) {
+#endif
         _this->egl_data->apitype = EGL_OPENGL_ES_API;
     } else {
         _this->egl_data->apitype = EGL_OPENGL_API;
     }
-    _this->egl_data->eglBindAPI(_this->egl_data->apitype);
+    /* RAL: Report binding failures before context creation can mask the EGL error. */
+    if (_this->egl_data->eglBindAPI(_this->egl_data->apitype) == EGL_FALSE) {
+        SDL_EGL_SetError("Could not bind EGL API", "eglBindAPI");
+        return NULL;
+    }
 
     egl_context = _this->egl_data->eglCreateContext(_this->egl_data->egl_display,
                                                     _this->egl_data->egl_config,

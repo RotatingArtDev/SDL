@@ -251,6 +251,21 @@ void Android_OnMouse(SDL_Window *window, int state, int action, float x, float y
     }
 }
 
+/* RAL: A virtual button event carries a single button, not an Android state
+ * snapshot. Leave last_state to physical mice and reuse SDL for other actions. */
+void Android_OnMouseDirect(SDL_Window *window, int state, int action, float x, float y, SDL_bool relative)
+{
+    if (!window) {
+        return;
+    }
+    if (action == ACTION_DOWN || action == ACTION_UP) {
+        SDL_SendMouseMotion(window, 0, relative, (int)x, (int)y);
+        SDL_SendMouseButton(window, 0, action == ACTION_DOWN ? SDL_PRESSED : SDL_RELEASED, TranslateButton(state));
+    } else {
+        Android_OnMouse(window, state, action, x, y, relative);
+    }
+}
+
 #endif /* SDL_VIDEO_DRIVER_ANDROID */
 
 /* vi: set ts=4 sw=4 expandtab: */

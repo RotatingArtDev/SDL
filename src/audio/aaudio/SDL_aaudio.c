@@ -70,6 +70,15 @@ void aaudio_errorCallback(AAudioStream *stream, void *userData, aaudio_result_t 
 
 #define LIB_AAUDIO_SO "libaaudio.so"
 
+/* RAL: Keep low latency opt-in on both initial open and stream rebuild. */
+static void RAL_ConfigureLatency(void)
+{
+    const char *value = SDL_getenv("SDL_AAUDIO_LOW_LATENCY");
+    if (value && SDL_strcmp(value, "1") == 0) {
+        ctx.AAudioStreamBuilder_setPerformanceMode(ctx.builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+    }
+}
+
 static int aaudio_OpenDevice(_THIS, const char *devname)
 {
     struct SDL_PrivateAudioData *private;
@@ -78,7 +87,7 @@ static int aaudio_OpenDevice(_THIS, const char *devname)
     LOGI(__func__);
 
     SDL_assert((captureDevice == NULL) || !iscapture);
-    SDL_assert((audioDevice == NULL) || iscapture);
+    /* RAL: Game audio engines may open overlapping playback streams. */
 
     if (iscapture) {
         if (!Android_JNI_RequestPermission("android.permission.RECORD_AUDIO")) {
@@ -116,7 +125,7 @@ static int aaudio_OpenDevice(_THIS, const char *devname)
     }
 
     ctx.AAudioStreamBuilder_setErrorCallback(ctx.builder, aaudio_errorCallback, private);
-    ctx.AAudioStreamBuilder_setPerformanceMode(ctx.builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+    RAL_ConfigureLatency(); /* RAL: Apply the launcher setting to this stream. */
 
     LOGI("AAudio Try to open %u hz %u bit chan %u %s samples %u",
          this->spec.freq, SDL_AUDIO_BITSIZE(this->spec.format),
@@ -193,8 +202,10 @@ static void aaudio_CloseDevice(_THIS)
         SDL_assert(captureDevice == this);
         captureDevice = NULL;
     } else {
-        SDL_assert(audioDevice == this);
-        audioDevice = NULL;
+        /* RAL: An older stream can close after a new one has taken its place. */
+        if (audioDevice == this) {
+            audioDevice = NULL;
+        }
     }
 
     SDL_free(this->hidden->mixbuf);
@@ -239,7 +250,7 @@ static int RebuildAAudioStream(SDL_AudioDevice *device)
     }
 
     ctx.AAudioStreamBuilder_setErrorCallback(ctx.builder, aaudio_errorCallback, hidden);
-    ctx.AAudioStreamBuilder_setPerformanceMode(ctx.builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+    RAL_ConfigureLatency(); /* RAL: Apply the launcher setting to this stream. */
 
     LOGI("AAudio Try to reopen %u hz %u bit chan %u %s samples %u",
          device->spec.freq, SDL_AUDIO_BITSIZE(device->spec.format),

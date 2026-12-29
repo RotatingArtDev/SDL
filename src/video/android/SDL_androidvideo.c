@@ -42,6 +42,8 @@
 #include "SDL_androidwindow.h"
 #include "SDL_androidvulkan.h"
 #include "SDL_androidmessagebox.h"
+/* RAL: Android renderer and fullscreen window policy. */
+#include "RAL_window.h"
 
 #define ANDROID_VID_DRIVER_NAME "Android"
 
@@ -138,6 +140,9 @@ static SDL_VideoDevice *Android_CreateDevice(void)
     device->GL_DeleteContext = Android_GLES_DeleteContext;
 #endif
 
+    /* RAL: Override the default callbacks for the selected renderer and surface. */
+    RAL_ConfigureWindowDriver(device);
+
 #ifdef SDL_VIDEO_VULKAN
     device->Vulkan_LoadLibrary = Android_Vulkan_LoadLibrary;
     device->Vulkan_UnloadLibrary = Android_Vulkan_UnloadLibrary;
@@ -196,6 +201,8 @@ int Android_VideoInit(_THIS)
     display->orientation = Android_JNI_GetDisplayOrientation();
 
     SDL_AddDisplayMode(&_this->displays[0], &mode);
+    /* RAL: Offer lower resolutions at the device aspect ratio. */
+    RAL_AddWindowDisplayModes(&_this->displays[0], &mode);
 
     Android_InitTouch();
 

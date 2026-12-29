@@ -26,6 +26,8 @@
 #include "SDL_timer.h"
 #include "SDL_events.h"
 #include "SDL_events_c.h"
+/* RAL: Share the touch-to-mouse opt-in with the touch event path. */
+#include "RAL_multitouch.h"
 #include "../SDL_hints_c.h"
 #include "../video/SDL_sysvideo.h"
 #if defined(__WIN32__) || defined(__GDK__)
@@ -782,7 +784,8 @@ static int SDL_PrivateSendMouseButton(SDL_Window *window, SDL_MouseID mouseID, U
         SDL_UpdateMouseFocus(window, mouse->x, mouse->y, buttonstate, SDL_TRUE);
     }
 
-    if (buttonstate == source->buttonstate) {
+    /* RAL: Each contact needs its own press and release even when the button bit is unchanged. */
+    if (buttonstate == source->buttonstate && !(mouseID == SDL_TOUCH_MOUSEID && RAL_MultitouchEnabled())) {
         /* Ignore this event, no state change */
         return 0;
     }

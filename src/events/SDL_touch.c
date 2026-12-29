@@ -37,6 +37,17 @@ static SDL_Touch **SDL_touchDevices = NULL;
 static SDL_bool finger_touching = SDL_FALSE;
 static SDL_FingerID track_fingerid;
 static SDL_TouchID track_touchid;
+
+/* RAL: Reuse SDL's normal motion path for the contact chosen by the multi-touch policy. */
+#include "RAL_multitouch.h"
+static void RAL_TrackContact(const RAL_Contact *contact)
+{
+    finger_touching = contact ? SDL_TRUE : SDL_FALSE;
+    if (contact) {
+        track_touchid = contact->touch;
+        track_fingerid = contact->finger;
+    }
+}
 #endif
 
 /* Public functions */
@@ -256,8 +267,10 @@ int SDL_SendTouch(SDL_TouchID id, SDL_FingerID fingerid, SDL_Window *window,
 #else
         if (mouse->touch_mouse_events) {
 #endif
-            /* FIXME: maybe we should only restrict to a few SDL_TouchDeviceType */
-            if (id != SDL_MOUSE_TOUCHID) {
+            /* RAL: Only replace button synthesis when multi-finger clicks are requested. */
+            if (id != SDL_MOUSE_TOUCHID && RAL_MultitouchEnabled()) {
+                RAL_TrackContact(RAL_MultitouchButton(window, id, fingerid, down, x, y, down ? NULL : SDL_GetFinger(touch, fingerid)));
+            } else if (id != SDL_MOUSE_TOUCHID) {
                 if (window) {
                     if (down) {
                         if (finger_touching == SDL_FALSE) {
@@ -467,6 +480,16 @@ void SDL_DelTouch(SDL_TouchID id)
     if (!touch) {
         return;
     }
+
+#if SYNTHESIZE_TOUCH_TO_MOUSE
+    /* RAL: Drop contacts on device removal, including SDL_TouchQuit without finger-up events. */
+    {
+        const RAL_Contact *contact = RAL_RemoveTouchDevice(id);
+        if (finger_touching && track_touchid == id) {
+            RAL_TrackContact(contact);
+        }
+    }
+#endif
 
     for (i = 0; i < touch->max_fingers; ++i) {
         SDL_free(touch->fingers[i]);

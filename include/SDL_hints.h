@@ -1853,6 +1853,17 @@ extern "C" {
  */
 #define SDL_HINT_TOUCH_MOUSE_EVENTS    "SDL_TOUCH_MOUSE_EVENTS"
 
+/* RAL: Allow independent clicks from simultaneous touches. */
+/**
+ *  \brief  A variable controlling multi-finger mouse emulation.
+ *
+ *  With SDL_HINT_TOUCH_MOUSE_EVENTS enabled, "1" makes each finger press
+ *  and release the left mouse button at its own position. The newest press
+ *  controls motion until it lifts, then the oldest remaining finger takes
+ *  over. By default only the first finger controls the mouse.
+ */
+#define SDL_HINT_TOUCH_MOUSE_MULTITOUCH    "SDL_TOUCH_MOUSE_MULTITOUCH"
+
 /**
  *  \brief  A variable controlling which touchpad should generate synthetic mouse events
  *
